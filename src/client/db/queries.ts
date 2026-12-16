@@ -6,6 +6,31 @@ import type { HistoryFilter } from "../../shared/history";
 export const listExercises = (): Promise<Exercise[]> =>
   forgeDB.exercises.orderBy("name").toArray();
 
+// Keep history-derived dates out of editable exercise records.
+export async function listLibraryExercises(): Promise<Exercise[]> {
+  const [exercises, sessions, logs] = await Promise.all([
+    listExercises(),
+    forgeDB.sessions.where("status").equals("finished").toArray(),
+    listAllSessionLogs(),
+  ]);
+  // Workout dates can be edited independently of the original set timestamps.
+  const finished = new Map(sessions.map((session) => [session.id, session.endedAt ?? session.startedAt]));
+  const latest = new Map<string, number>();
+  for (const log of logs) {
+    const usedAt = finished.get(log.sessionId);
+    if (usedAt == null || log.status === "skipped") continue;
+    // Extra slots are saved before the user enters a result.
+    if (log.status === "extra" && log.reps == null && log.weightKg == null &&
+        log.durationSec == null && log.distanceM == null) continue;
+    const previous = latest.get(log.exerciseId);
+    if (previous == null || usedAt > previous) latest.set(log.exerciseId, usedAt);
+  }
+  return exercises.map((exercise) => ({
+    ...exercise,
+    lastUsedAt: latest.get(exercise.id) ?? exercise.lastUsedAt,
+  }));
+}
+
 export const getExerciseById = (id: string): Promise<Exercise | undefined> =>
   forgeDB.exercises.get(id);
 

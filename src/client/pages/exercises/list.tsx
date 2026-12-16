@@ -1,25 +1,22 @@
 import { useMemo, useState } from "react";
 import { Link, useOutletContext } from "react-router";
-import { useExercises } from "../../hooks/use-exercises";
+import { useLiveQuery } from "dexie-react-hooks";
+import { listLibraryExercises } from "../../db/queries";
 import { useEquipment } from "../../hooks/use-equipment";
 import type { AppShellOutletContext } from "../../layouts/app-shell";
 import { ExerciseRow } from "./row";
-import { SearchInput } from "./search";
-import { FilterChips, type MuscleFilter, type TypeFilter } from "./filter-chips";
-import { EquipmentFilterSheet } from "./equipment-filter-sheet";
+import { LibraryFilters, emptyFilters } from "./library-filters";
 import { useFilteredExercises } from "./use-filtered-exercises";
 import { FullEmptyState, ZeroMatchState, ListSkeleton } from "./empty-states";
 
 export function ExerciseListPage() {
   const { openDrawer } = useOutletContext<AppShellOutletContext>();
-  const { data: exercises, isLoading } = useExercises();
+  const exercises = useLiveQuery(listLibraryExercises);
+  const isLoading = exercises === undefined;
   const { data: equipment } = useEquipment();
 
   const [search, setSearch] = useState("");
-  const [type, setType] = useState<TypeFilter>("all");
-  const [muscle, setMuscle] = useState<MuscleFilter>("all");
-  const [equipmentIds, setEquipmentIds] = useState<Set<string>>(new Set());
-  const [equipmentSheetOpen, setEquipmentSheetOpen] = useState(false);
+  const [filters, setFilters] = useState(emptyFilters);
 
   const equipmentById = useMemo(() => {
     const m = new Map<string, NonNullable<typeof equipment>[number]>();
@@ -27,31 +24,15 @@ export function ExerciseListPage() {
     return m;
   }, [equipment]);
 
-  const filtered = useFilteredExercises(exercises, {
-    search,
-    type,
-    muscle,
-    equipmentIds,
-  });
-
+  const filtered = useFilteredExercises(exercises, { search, ...filters });
   const clearAll = () => {
     setSearch("");
-    setType("all");
-    setMuscle("all");
-    setEquipmentIds(new Set());
+    setFilters(emptyFilters());
   };
-
-  const toggleEquipment = (id: string) =>
-    setEquipmentIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
 
   const totalCount = exercises?.length ?? 0;
   const hasActiveFilters =
-    search.length > 0 || type !== "all" || muscle !== "all" || equipmentIds.size > 0;
+    search.length > 0 || filters.type !== "all" || filters.muscle !== "all" || filters.equipmentIds.size > 0;
 
   return (
     <>
@@ -77,17 +58,14 @@ export function ExerciseListPage() {
           </Link>
         </header>
 
-        <div className="space-y-3 px-4 pb-3">
-          <SearchInput value={search} onChange={setSearch} />
-          <FilterChips
-            type={type}
-            onTypeChange={setType}
-            muscle={muscle}
-            onMuscleChange={setMuscle}
-            equipmentCount={equipmentIds.size}
-            onOpenEquipment={() => setEquipmentSheetOpen(true)}
-          />
-        </div>
+        <LibraryFilters
+          search={search}
+          onSearch={setSearch}
+          filters={filters}
+          onChange={setFilters}
+          exercises={exercises}
+          equipment={equipment ?? []}
+        />
       </div>
 
       <main className="flex-1 px-4 pt-4 pb-8">
@@ -112,15 +90,6 @@ export function ExerciseListPage() {
           </p>
         ) : null}
       </main>
-
-      <EquipmentFilterSheet
-        open={equipmentSheetOpen}
-        onClose={() => setEquipmentSheetOpen(false)}
-        equipment={equipment ?? []}
-        selectedIds={equipmentIds}
-        onToggle={toggleEquipment}
-        onClear={() => setEquipmentIds(new Set())}
-      />
     </>
   );
 }

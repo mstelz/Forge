@@ -5,7 +5,7 @@ import { cn } from "../../lib/cn";
 export type TypeFilter = "all" | ExerciseType;
 export type MuscleFilter = "all" | Muscle;
 
-const TYPE_CHIPS: { value: TypeFilter; label: string }[] = [
+export const TYPE_CHIPS: { value: TypeFilter; label: string }[] = [
   { value: "all", label: "All" },
   { value: "strength", label: "Strength" },
   { value: "cardio", label: "Cardio" },

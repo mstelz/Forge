@@ -1,23 +1,13 @@
 import { Link } from "react-router";
 import type { Exercise, Equipment } from "../../../shared";
-import { cn } from "../../lib/cn";
 
-const TYPE_BADGE: Record<Exercise["type"], { letter: string; classes: string }> = {
-  strength: {
-    letter: "S",
-    classes: "bg-amber-500/15 text-amber-400 ring-1 ring-amber-500/30",
-  },
-  cardio: {
-    letter: "C",
-    classes: "bg-teal-500/15 text-teal-300 ring-1 ring-teal-500/30",
-  },
-  mixed: {
-    letter: "M",
-    classes: "bg-violet-500/15 text-violet-300 ring-1 ring-violet-500/30",
-  },
+const TYPE_LABEL: Record<Exercise["type"], { label: string; color: string }> = {
+  strength: { label: "Strength", color: "text-amber-400 [[data-theme=light]_&]:text-amber-800" },
+  cardio: { label: "Cardio", color: "text-teal-300 [[data-theme=light]_&]:text-teal-800" },
+  mixed: { label: "Mixed", color: "text-violet-300 [[data-theme=light]_&]:text-violet-700" },
 };
 
-const MUSCLE_LABEL: Record<string, string> = {
+export const MUSCLE_LABEL: Record<string, string> = {
   chest: "Chest",
   back: "Back",
   quadriceps: "Quads",
@@ -36,12 +26,17 @@ const MUSCLE_LABEL: Record<string, string> = {
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+function localDay(timestamp: number) {
+  const date = new Date(timestamp);
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS;
+}
+
 const lastUsedLabel = (lastUsedAt: number | null, createdAt: number): string => {
   if (lastUsedAt == null) {
     const ageDays = (Date.now() - createdAt) / DAY_MS;
     return ageDays < 14 ? "NEW" : "NEVER";
   }
-  const days = Math.floor((Date.now() - lastUsedAt) / DAY_MS);
+  const days = localDay(Date.now()) - localDay(lastUsedAt);
   if (days <= 0) return "TODAY";
   return `${days}D AGO`;
 };
@@ -52,7 +47,7 @@ type Props = {
 };
 
 export function ExerciseRow({ exercise, equipmentById }: Props) {
-  const badge = TYPE_BADGE[exercise.type];
+  const type = TYPE_LABEL[exercise.type];
   const primary = exercise.primaryMuscles[0]
     ? MUSCLE_LABEL[exercise.primaryMuscles[0]] ?? exercise.primaryMuscles[0]
     : null;
@@ -82,25 +77,17 @@ export function ExerciseRow({ exercise, equipmentById }: Props) {
       aria-label={ariaLabel}
       className="flex items-center gap-3 rounded-[var(--radius-card)] bg-[var(--surface)] px-3 py-3 transition-colors hover:bg-[var(--surface-elevated)] focus:bg-[var(--surface-elevated)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
     >
-      <span
-        aria-hidden="true"
-        className={cn(
-          "flex h-9 w-9 shrink-0 items-center justify-center rounded-[10px] text-sm font-semibold tabular",
-          badge.classes,
-        )}
-      >
-        {badge.letter}
-      </span>
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate text-[15px] font-semibold text-[var(--text)]">
           {exercise.name}
         </span>
-        {secondary ? (
-          <span className="truncate text-xs text-[var(--text-muted)]">{secondary}</span>
-        ) : null}
+        <span className="truncate text-xs text-[var(--text-muted)]">
+          <span className={type.color}>{type.label}</span>
+          {secondary && ` · ${secondary}`}
+        </span>
       </span>
       <span className="shrink-0 text-[10px] font-medium uppercase tracking-wider text-[var(--text-subtle)] tabular">
-        {usedLabel === "NEW" || usedLabel === "NEVER" ? usedLabel : `LAST USED ${usedLabel}`}
+        {usedLabel}
       </span>
     </Link>
   );

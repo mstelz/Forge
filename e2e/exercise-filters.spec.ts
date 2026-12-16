@@ -1,0 +1,34 @@
+import { expect, test } from "@playwright/test";
+
+test("library filters preview, apply and discard changes without clearing search", async ({ page }) => {
+  await page.goto("/exercises");
+  const squat = page.getByRole("link", { name: /^Back Squat,/ });
+  await expect(squat).toBeVisible();
+  const search = page.getByRole("searchbox");
+  await search.fill("Back Squat");
+  const trigger = page.getByRole("button", { name: /^Filters/ });
+  await trigger.click();
+  const sheet = page.getByRole("dialog", { name: "Filters" });
+  const option = (name: string) => sheet.getByRole("button", { name, exact: true });
+  await option("Cardio").click();
+  await expect(option("Show 0 exercises")).toBeVisible();
+  await option("Strength").click();
+  await option("Quads").click();
+  await option("Dumbbells").click();
+  await expect(option("Show 0 exercises")).toBeVisible();
+  await option("Barbell").click();
+  await option("Show 1 exercise").click();
+  await expect(squat).toBeVisible();
+  await expect(trigger).toHaveAccessibleName("Filters, 4 active");
+  await page.getByRole("button", { name: "Remove Dumbbells filter" }).click();
+  await trigger.click();
+  await option("Reset").click();
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
+  await expect(trigger).toHaveAccessibleName("Filters, 3 active");
+  await trigger.click();
+  await option("Reset").click();
+  await option("Show 1 exercise").click();
+  await expect(trigger).toHaveAccessibleName("Filters");
+  await expect(search).toHaveValue("Back Squat");
+});
