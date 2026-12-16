@@ -118,9 +118,9 @@ function useFreeformExerciseNames(sessions: SessionSummary[]) {
 
 const FILTERS: { label: string; value: RangeFilter }[] = [
   { label: "All", value: "all" },
-  { label: "This Week", value: "week" },
-  { label: "This Month", value: "month" },
-  { label: "This Year", value: "year" },
+  { label: "Week", value: "week" },
+  { label: "Month", value: "month" },
+  { label: "Year", value: "year" },
 ];
 
 // ---------------------------------------------------------------------------
@@ -189,29 +189,34 @@ export function HistoryListPage() {
           </div>
         ) : null}
 
-        {/* Summary tiles */}
-        <div className="flex gap-2 pb-3 overflow-x-auto no-scrollbar">
-          <SummaryTile label="Sessions" value={String(totalSessions)} />
-          <SummaryTile label="Volume" value={formatWeightCompact(totalVolumeKg, weightUnit)} />
-          <SummaryTile label="Sets" value={String(totalSets)} />
-          <SummaryTile label="Exercises" value={String(totalExercises)} />
-          <SummaryTile label="Time" value={formatDurationMs(totalDurationMs)} />
+        <div className="mb-3 divide-y divide-[var(--border)] rounded-[var(--radius-card)] bg-[var(--surface)]">
+          <div className="grid grid-cols-3 divide-x divide-[var(--border)] py-2">
+            <SummaryTile label="Sessions" value={String(totalSessions)} />
+            <SummaryTile label="Sets" value={String(totalSets)} />
+            <SummaryTile label="Exercises" value={String(totalExercises)} />
+          </div>
+          <div className="grid grid-cols-2 divide-x divide-[var(--border)] py-2">
+            <SummaryTile label="Volume" value={formatWeightCompact(totalVolumeKg, weightUnit)} />
+            <SummaryTile label="Time" value={formatDurationMs(totalDurationMs)} />
+          </div>
         </div>
 
         {/* Filter chips */}
-        <div className="flex gap-2 pb-3 overflow-x-auto no-scrollbar">
+        <div className="grid grid-cols-[0.65fr_1fr_1.15fr_1fr] gap-1.5 pb-3">
           {FILTERS.map((f) => (
             <button
               key={f.value}
               type="button"
+              aria-pressed={range === f.value}
               onClick={() => setRange(f.value)}
               className={[
-                "flex-shrink-0 rounded-full px-3 py-1 text-xs font-semibold uppercase tracking-[0.12em] transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
+                "rounded-full py-2 text-xs font-semibold uppercase tracking-wider transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]",
                 range === f.value
                   ? "bg-[var(--accent)] text-[var(--accent-fg)]"
                   : "bg-[var(--surface)] text-[var(--text-muted)] hover:bg-[var(--surface-elevated)]",
               ].join(" ")}
             >
+              {f.value !== "all" && <span className="max-[440px]:sr-only">This </span>}
               {f.label}
             </button>
           ))}
@@ -252,9 +257,9 @@ export function HistoryListPage() {
 
 function SummaryTile({ label, value }: { label: string; value: string }) {
   return (
-    <div className="flex-shrink-0 rounded-[var(--radius-card)] bg-[var(--surface)] px-3 py-2 text-center min-w-[64px]">
-      <p className="text-lg font-bold text-[var(--text)]">{value}</p>
-      <p className="text-[9px] font-semibold uppercase tracking-[0.15em] text-[var(--text-subtle)]">
+    <div className="px-1 text-center wrap-anywhere">
+      <p className="text-lg leading-tight font-bold tabular-nums text-[var(--text)]">{value}</p>
+      <p className="mt-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
         {label}
       </p>
     </div>
