@@ -95,6 +95,22 @@ export async function updateSession(record: Session): Promise<Session> {
   return record;
 }
 
+// A timer can wake long after the workout was edited. Only change the clock
+// that scheduled this callback, preserving the latest workout in both stores.
+export async function updateRestTimer(
+  expected: Pick<Session, "id" | "restTimer">,
+  restTimer: string,
+): Promise<boolean> {
+  return forgeDB.transaction("rw", forgeDB.sessions, forgeDB.pendingWrites, async () => {
+    const current = await forgeDB.sessions.get(expected.id);
+    if (current?.status !== "in_progress" || current.restTimer !== expected.restTimer) return false;
+    const updated = { ...current, restTimer, updatedAt: Date.now() };
+    await forgeDB.sessions.put(updated);
+    await forgeDB.pendingWrites.add(enqueue("session", "update", updated));
+    return true;
+  });
+}
+
 export async function deleteSession(id: string): Promise<void> {
   await forgeDB.transaction("rw", forgeDB.sessions, forgeDB.sessionSetLogs, forgeDB.pendingWrites, async () => {
     await forgeDB.sessionSetLogs.where("sessionId").equals(id).delete();
@@ -461,5 +477,30 @@ export async function deleteWeightLog(id: string, profileId: string): Promise<vo
   await forgeDB.transaction("rw", forgeDB.weightLogs, forgeDB.pendingWrites, async () => {
     await forgeDB.weightLogs.delete(id);
     await forgeDB.pendingWrites.add(enqueue("weight_log", "delete", { id, profileId }));
+  });
+}
+
+// Save the final draft and detach only slots actually removed after all undos.
+// Read inside the transaction so a timer update cannot be lost during editing.
+export async function saveWorkoutStructure(
+  expected: Session,
+  draft: import("../lib/session/cursor").LiveStructure,
+) {
+  const slots = new Set(draft.blocks.flatMap(b => b.items.flatMap(i => i.setTargets.map(t => t.id))));
+  await forgeDB.transaction("rw", forgeDB.sessions, forgeDB.sessionSetLogs, forgeDB.pendingWrites, async () => {
+    const current = await forgeDB.sessions.get(expected.id);
+    if (current?.status !== "in_progress" || current.liveStructure !== expected.liveStructure) {
+      throw new Error("Workout changed while editing. Reopen it to see the latest changes.");
+    }
+    const logs = await forgeDB.sessionSetLogs.where("sessionId").equals(current.id).toArray();
+    for (const log of logs) {
+      if (!log.plannedSetId || slots.has(log.plannedSetId) || log.status === "extra") continue;
+      const detached = { ...log, plannedSetId: null, status: "extra" as const };
+      await forgeDB.sessionSetLogs.put(detached);
+      await forgeDB.pendingWrites.add(enqueue("session_log", "update", detached));
+    }
+    const updated = { ...current, liveStructure: JSON.stringify(draft), updatedAt: Date.now() };
+    await forgeDB.sessions.put(updated);
+    await forgeDB.pendingWrites.add(enqueue("session", "update", updated));
   });
 }

@@ -19,7 +19,7 @@ test("a finished workout shows working sets per muscle", async ({ page }) => {
 
   await page.getByRole("button", { name: "Add exercise" }).first().click();
   await page.getByRole("button", { name: "Bench Press Chest · Barbell", exact: true }).click();
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add 1 exercise", exact: true }).click();
 
   const fields = page.getByRole("textbox");
   await fields.nth(0).fill("60");

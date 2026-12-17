@@ -30,7 +30,13 @@ export function summarizeLastTime(
   const sessionLogs = prior
     .filter((l) => l.sessionId === mostRecent.sessionId)
     .sort((a, b) => a.order - b.order);
-  if (sessionLogs.length === 0) return null;
+  return summarizeSets(sessionLogs, { weightUnit, distanceUnit });
+}
+
+export function summarizeSets(
+  sessionLogs: SessionSetLog[],
+  { weightUnit, distanceUnit }: Units,
+): string | null {
 
   const parts: string[] = [];
 

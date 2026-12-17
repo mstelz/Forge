@@ -1,6 +1,6 @@
 import { notifyRestTimer, prepareRestAlertAudio } from "../../../lib/rest-alert";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
-import { updateSession } from "../../../db/mutations";
+import { updateRestTimer } from "../../../db/mutations";
 import { formatMmSs } from "../../../lib/time";
 import { syncLog } from "../../../sync/sync-logger";
 import { PauseIcon, PlayIcon } from "../icons";
@@ -50,17 +50,14 @@ export function useRestTimer(session: Session | null | undefined): RestTimerStat
       setDisplaySecs(remaining);
       if (remaining <= 0 && session) {
         clearInterval(id);
-        void notifyRestTimer(audioCtxRef);
         const expired: RestTimerData = { ...t, status: "idle", remainingSec: 0 };
-        updateSession({
-          ...session,
-          restTimer: JSON.stringify(expired),
-          updatedAt: Date.now(),
+        updateRestTimer(session, JSON.stringify(expired)).then((changed) => {
+          if (changed) return notifyRestTimer(audioCtxRef);
         }).catch((err) => syncLog({ level: "error", category: "app", message: "rest timer expiry update failed", detail: String(err) }));
       }
     }, 1000);
     return () => clearInterval(id);
-  }, [session?.restTimer]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [session?.id, session?.restTimer]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const toggle = useCallback(async () => {
     if (!session) return;
@@ -84,7 +81,7 @@ export function useRestTimer(session: Session | null | undefined): RestTimerStat
     } else {
       return;
     }
-    await updateSession({ ...session, restTimer: JSON.stringify(updated), updatedAt: Date.now() });
+    await updateRestTimer(session, JSON.stringify(updated));
   }, [session]);
 
   return { timer, displaySecs, toggle, audioCtxRef };

@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { LiveStructure, LiveStructureBlock, LiveStructureItem, LiveSetTarget } from "../../../../lib/session/cursor";
-import { removeBlock, swapExercise, removeExerciseFromSuperset } from "../exercise-ops";
+import { removeBlock, swapExercise, removeExerciseFromSuperset, groupExercises, ungroup } from "../exercise-ops";
 import { addRoundToSuperset } from "../round-ops";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -155,4 +155,26 @@ describe("swapExercise", () => {
     expect(resultItem.setTargets).toHaveLength(1);
     expect(resultItem.setTargets[0]!.id).toBe(item.setTargets[0]!.id);
   });
+});
+
+it("groups existing and new exercises and separates them without losing slot identities", () => {
+  const row = makeItem("row", "ex-row", { setTargets: [makeSlot("a", 0), makeSlot("b", 1)] });
+  const press = makeItem("press", "ex-press");
+  const original = { blocks: [makeSingleBlock("first", row), makeSingleBlock("second", press, 1)] };
+  const grouped = groupExercises(original, 1, [
+    { blockId: "first", id: row.exerciseId, setCount: 2 },
+    { id: "ex-curl", setCount: 1 },
+  ]);
+  expect(grouped.blocks).toHaveLength(1);
+  const block = grouped.blocks[0]!;
+  expect(block.roundCount).toBe(2);
+  expect(block.items.map(item => item.setCount)).toEqual([2, 2, 2]);
+  expect(new Set(block.items.flatMap(item => item.setTargets.map(s => s.id))).size).toBe(6);
+  const extracted = ungroup(grouped, 0, 1);
+  expect(extracted.blocks.map(b => b.type)).toEqual(["superset", "single"]);
+  expect(extracted.blocks[1]!.items[0]).toMatchObject(row);
+  const singles = ungroup(grouped, 0);
+  expect(singles.blocks.map(b => b.items.length)).toEqual([1, 1, 1]);
+  expect(singles.blocks[0]!.items[0]!.setTargets[0]).toEqual(press.setTargets[0]);
+  expect(original.blocks[1]!.items[0]!.setCount).toBe(1);
 });

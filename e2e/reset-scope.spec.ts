@@ -59,7 +59,7 @@ test("the reset dialog's promise matches what a reset actually does", async ({ p
   await page.waitForURL(/\/workout\/active/);
   await page.getByRole("button", { name: "Add exercise" }).first().click();
   await page.getByRole("button", { name: "Bench Press Chest · Barbell", exact: true }).click();
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add 1 exercise", exact: true }).click();
   const fields = page.getByRole("textbox");
   await fields.nth(0).fill("60");
   await fields.nth(1).fill("5");

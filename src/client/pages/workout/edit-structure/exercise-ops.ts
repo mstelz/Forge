@@ -5,13 +5,12 @@ import { uuidv4 as uuid } from "../../../lib/uuid";
 
 /**
  * Adds a new single-block exercise at the end of liveStructure.blocks.
- * Mints fresh performedExerciseId, sessionItemId, one plannedSetId UUID.
+ * Mints fresh performedExerciseId, sessionItemId, one UUID per planned set.
  * Default: setCount=1, setTargets=[{ id: uuid(), order: 0, setType: 'normal' }]
  */
-export function addExerciseBlock(structure: LiveStructure, exerciseId: string): LiveStructure {
+export function addExerciseBlock(structure: LiveStructure, exerciseId: string, setCount = 1): LiveStructure {
   const performedExerciseId = uuid();
   const sessionItemId = uuid();
-  const plannedSetId = uuid();
 
   const newItem: LiveStructureItem = {
     id: sessionItemId,
@@ -19,14 +18,12 @@ export function addExerciseBlock(structure: LiveStructure, exerciseId: string): 
     sessionItemId,
     exerciseId,
     order: 0,
-    setCount: 1,
-    setTargets: [
-      {
-        id: plannedSetId,
-        order: 0,
-        setType: "normal",
-      } satisfies LiveSetTarget,
-    ],
+    setCount,
+    setTargets: Array.from({ length: setCount }, (_, order) => ({
+      id: uuid(),
+      order,
+      setType: "normal",
+    } satisfies LiveSetTarget)),
   };
 
   const newBlock: LiveStructureBlock = {
@@ -218,4 +215,57 @@ export function removeExerciseFromSuperset(
     newStructure: { ...structure, blocks },
     orphanedPerformedExerciseIds,
   };
+}
+
+export type Selection = { id: string; setCount: number; blockId?: string };
+
+export function appendExercises(draft: LiveStructure, items: Selection[]) {
+  return items.reduce((s, item) => addExerciseBlock(s, item.id, item.setCount), draft);
+}
+
+// Keep performed exercise and slot IDs intact when moving existing exercises.
+// Pad shorter plans to the longest one so no completed rounds are discarded.
+export function groupExercises(draft: LiveStructure, index: number, choices: Selection[]): LiveStructure {
+  const target = draft.blocks[index]!;
+  const moved = new Set(choices.map(c => c.blockId).filter(Boolean));
+  const items = [...target.items];
+  const notes = [target.notes];
+  for (const choice of choices) {
+    const source = draft.blocks.find(b => b.id === choice.blockId);
+    if (source) {
+      items.push(...source.items);
+      if (source.notes) notes.push(source.notes);
+    } else {
+      const added = addExerciseToSuperset(draft, index, choice.id);
+      items.push(added.blocks[index]!.items.at(-1)!);
+    }
+  }
+  const roundCount = Math.max(...items.map(item => item.setTargets.length));
+  const group: LiveStructureBlock = {
+    ...target, type: "superset", roundCount,
+    notes: notes.filter(Boolean).join("\n") || target.notes,
+    items: items.map((item, order) => {
+      const setTargets = [...item.setTargets];
+      while (setTargets.length < roundCount) {
+        setTargets.push({ id: uuid(), order: setTargets.length, setType: "normal" });
+      }
+      return { ...item, order, setTargets, setCount: roundCount };
+    }),
+  };
+  return { ...draft, blocks: draft.blocks.filter(b => !moved.has(b.id))
+    .map((b, order) => ({ ...(b === target ? group : b), order })) };
+}
+
+export function ungroup(draft: LiveStructure, index: number, itemIndex?: number): LiveStructure {
+  const block = draft.blocks[index]!;
+  const singles = block.items.flatMap((item, i): LiveStructureBlock[] =>
+    itemIndex != null && i !== itemIndex ? [] : [{
+      ...block, id: uuid(), type: "single", roundCount: null, items: [{ ...item, order: 0 }],
+    }]);
+  if (itemIndex != null && block.items.length > 1) {
+    singles.unshift(removeExerciseFromSuperset(draft, index, itemIndex).newStructure.blocks[index]!);
+  }
+  const blocks = [...draft.blocks];
+  blocks.splice(index, 1, ...singles);
+  return { ...draft, blocks: blocks.map((b, order) => ({ ...b, order })) };
 }

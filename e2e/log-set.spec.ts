@@ -15,7 +15,7 @@ test("logging a set records it, advances the cursor, and starts the rest timer",
   // Add an exercise and accept the default set count.
   await page.getByRole("button", { name: "Add exercise" }).first().click();
   await page.getByRole("button", { name: "Bench Press Chest · Barbell", exact: true }).click();
-  await page.getByRole("button", { name: "Add", exact: true }).click();
+  await page.getByRole("button", { name: "Add 1 exercise", exact: true }).click();
 
   // Enter weight + reps. The panel has exactly two textboxes here: weight then reps.
   const fields = page.getByRole("textbox");

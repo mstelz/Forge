@@ -1,4 +1,5 @@
-import { notifyRestTimer, prepareRestAlertAudio } from "../../lib/rest-alert";
+import { useRestTimer } from "./logger/rest-timer";
+import { prepareRestAlertAudio } from "../../lib/rest-alert";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer, useId, type MutableRefObject, type ReactNode } from "react";
 import { useNavigate, useLocation } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -20,6 +21,7 @@ import { InstructionalCard } from "../exercises/instructional-card";
 import { Instructions } from "../exercises/instructions";
 import { queryKeys } from "../../db/query-keys";
 import {
+  saveWorkoutStructure,
   createSessionLog,
   updateSession,
   updateSessionLog,
@@ -33,7 +35,8 @@ import { reconcileProgramRuns } from "../../sync/program-run-reconciler";
 import { reconcileGoals } from "../../goals/reconcile";
 import { useContext } from "react";
 import { uuidv4 } from "../../lib/uuid";
-import { ExercisePicker } from "../../components/exercise-picker";
+import { WorkoutPicker } from "./workout-picker";
+import { appendExercises } from "./edit-structure/exercise-ops";
 import { EditStructureSheet } from "./edit-structure/index";
 import { SettingsContext } from "../../contexts/settings-context";
 import { formatWeight, formatDistance, convertWeight, convertDistance, weightToKg, distanceToMeters } from "../../lib/units";
@@ -116,17 +119,6 @@ function parseLiveStructure(json: string): LiveStructure {
     return JSON.parse(json) as LiveStructure;
   } catch {
     return { blocks: [] };
-  }
-}
-
-function parseRestTimer(json: string | null | undefined): RestTimerData {
-  if (!json) {
-    return { status: "idle", startedAt: null, durationSec: 90, pausedAt: null, remainingSec: null };
-  }
-  try {
-    return JSON.parse(json) as RestTimerData;
-  } catch {
-    return { status: "idle", startedAt: null, durationSec: 90, pausedAt: null, remainingSec: null };
   }
 }
 
@@ -1762,7 +1754,6 @@ export function ActiveWorkoutPage() {
   // ── Exercise names + types (lazy-load from IndexedDB) ────────────────────
   const exerciseNamesRef = useRef<Map<string, string>>(new Map());
   const exerciseTypesRef = useRef<Map<string, ExerciseType>>(new Map());
-  const audioCtxRef = useRef<AudioContext | null>(null);
   const [, forceRender] = useState(0);
 
   useEffect(() => {
@@ -1806,72 +1797,8 @@ export function ActiveWorkoutPage() {
   const activeCursor = selectedPos ?? cursor;
 
   // ── Rest timer ─────────────────────────────────────────────────────────────
-  const timer = useMemo(
-    () => parseRestTimer(session?.restTimer),
-    [session?.restTimer],
-  );
-
-  const [timerDisplaySecs, setTimerDisplaySecs] = useState<number>(0);
-
-  useEffect(() => {
-    const t = parseRestTimer(session?.restTimer);
-    if (t.status === "idle") {
-      setTimerDisplaySecs(0);
-      return;
-    }
-    if (t.status === "paused") {
-      setTimerDisplaySecs(t.remainingSec ?? 0);
-      return;
-    }
-    // running
-    const computeRemaining = () => {
-      if (!t.startedAt) return t.remainingSec ?? t.durationSec;
-      const elapsed = Math.floor((Date.now() - t.startedAt) / 1000);
-      return Math.max(0, t.durationSec - elapsed);
-    };
-
-    setTimerDisplaySecs(computeRemaining());
-    const id = setInterval(() => {
-      const remaining = computeRemaining();
-      setTimerDisplaySecs(remaining);
-      if (remaining <= 0 && session) {
-        clearInterval(id);
-        void notifyRestTimer(audioCtxRef);
-        const expired: RestTimerData = { ...t, status: "idle", remainingSec: 0 };
-        updateSession({
-          ...session,
-          restTimer: JSON.stringify(expired),
-          updatedAt: Date.now(),
-        }).catch((err) => syncLog({ level: "error", category: "app", message: "rest timer expiry update failed", detail: String(err) }));
-      }
-    }, 1000);
-    return () => clearInterval(id);
-  }, [session?.restTimer]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  const handleTimerToggle = useCallback(async () => {
-    if (!session) return;
-    const t = parseRestTimer(session.restTimer);
-    let updated: RestTimerData;
-    if (t.status === "running") {
-      const remaining =
-        t.startedAt != null
-          ? Math.max(0, t.durationSec - Math.floor((Date.now() - t.startedAt) / 1000))
-          : (t.remainingSec ?? t.durationSec);
-      updated = { ...t, status: "paused", pausedAt: Date.now(), remainingSec: remaining };
-    } else if (t.status === "paused") {
-      prepareRestAlertAudio(audioCtxRef);
-      const alreadyElapsed = t.durationSec - (t.remainingSec ?? t.durationSec);
-      updated = {
-        ...t,
-        status: "running",
-        startedAt: Date.now() - alreadyElapsed * 1000,
-        pausedAt: null,
-      };
-    } else {
-      return;
-    }
-    await updateSession({ ...session, restTimer: JSON.stringify(updated), updatedAt: Date.now() });
-  }, [session]);
+  const { timer, displaySecs: timerDisplaySecs, toggle: handleTimerToggle, audioCtxRef } =
+    useRestTimer(session);
 
   // ── Edit workout structure ─────────────────────────────────────────────────
   const [structureOpen, setStructureOpen] = useState(false);
@@ -1899,49 +1826,6 @@ export function ActiveWorkoutPage() {
 
   // ── Add exercise (freeform / mid-session) ─────────────────────────────────
   const [pickerOpen, setPickerOpen] = useState(false);
-  const [pendingExerciseId, setPendingExerciseId] = useState<string | null>(null);
-  const [setCountInput, setSetCountInput] = useState("3");
-
-  const handleAddExercise = useCallback(
-    (exerciseId: string, exerciseType: ExerciseType) => {
-      setPickerOpen(false);
-      // A run is one continuous effort, not three sets of it.
-      setSetCountInput(exerciseType === "cardio" ? "1" : "3");
-      setPendingExerciseId(exerciseId);
-    },
-    [],
-  );
-
-  const confirmAddExercise = useCallback(
-    async (exerciseId: string, setCount: number) => {
-      if (!session) return;
-      setPendingExerciseId(null);
-      const sid = uuidv4();
-      const setTargets = Array.from({ length: setCount }, (_, i) => ({
-        id: uuidv4(),
-        order: i,
-        setType: "normal",
-      }));
-      const newBlock = {
-        id: uuidv4(),
-        type: "single" as const,
-        items: [
-          {
-            id: sid,
-            performedExerciseId: uuidv4(),
-            sessionItemId: sid,
-            exerciseId,
-            setCount,
-            setTargets,
-          },
-        ],
-      };
-      const updated = { ...liveStructure, blocks: [...liveStructure.blocks, newBlock] };
-      await updateSession({ ...session, liveStructure: JSON.stringify(updated), updatedAt: Date.now() });
-    },
-    [session, liveStructure],
-  );
-
   // ── Finish / Discard ───────────────────────────────────────────────────────
   const [finishing, setFinishing] = useState(false);
   const [finishConfirmOpen, setFinishConfirmOpen] = useState(false);
@@ -2268,80 +2152,25 @@ export function ActiveWorkoutPage() {
         )}
       </main>
 
-      <ExercisePicker
-        open={pickerOpen}
-        onClose={() => setPickerOpen(false)}
-        onSelect={handleAddExercise}
-        title="Add exercise"
-      />
+      {pickerOpen && (
+        <WorkoutPicker
+          onClose={() => setPickerOpen(false)}
+          onAdd={async (items) => {
+            await saveWorkoutStructure(session, appendExercises(JSON.parse(session.liveStructure), items));
+            setPickerOpen(false);
+          }}
+        />
+      )}
 
-      {/* Set count dialog — shown after exercise is picked */}
-      <Dialog open={pendingExerciseId !== null} onOpenChange={(open) => { if (!open) setPendingExerciseId(null); }}>
-        <DialogPortal>
-          <DialogOverlay className="fixed inset-0 z-40 bg-black/60" />
-          <DialogContent onPointerDownOutside={(e) => e.preventDefault()} className="fixed left-1/2 top-1/2 z-50 w-[min(92vw,360px)] -translate-x-1/2 -translate-y-1/2 rounded-[var(--radius-card)] bg-[var(--surface)] p-5 shadow-lg ring-1 ring-[var(--border)]">
-            <DialogTitle className="text-base font-semibold text-[var(--text)]">
-              How many sets?
-            </DialogTitle>
-            <DialogDescription className="mt-2 text-sm text-[var(--text-muted)]">
-              Choose the number of sets to add for this exercise.
-            </DialogDescription>
-            <div className="mt-4 flex items-center justify-center gap-3">
-              <button
-                type="button"
-                onClick={() => setSetCountInput((v) => String(Math.max(1, Number(v) - 1)))}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-raised)] text-xl font-bold text-[var(--text)] hover:bg-[var(--surface-raised-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                −
-              </button>
-              <input
-                type="number"
-                min={1}
-                max={20}
-                value={setCountInput}
-                onChange={(e) => setSetCountInput(e.target.value)}
-                className="w-16 rounded-[var(--radius-card)] border border-[var(--border)] bg-[var(--surface)] py-2 text-center text-xl font-semibold text-[var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              />
-              <button
-                type="button"
-                onClick={() => setSetCountInput((v) => String(Math.min(20, Number(v) + 1)))}
-                className="flex h-10 w-10 items-center justify-center rounded-full bg-[var(--surface-raised)] text-xl font-bold text-[var(--text)] hover:bg-[var(--surface-raised-hover)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                +
-              </button>
-            </div>
-            <div className="mt-5 flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setPendingExerciseId(null)}
-                className="rounded-full px-4 py-2 text-sm font-semibold text-[var(--text-muted)] hover:text-[var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  const count = Math.max(1, Math.min(20, Number(setCountInput) || 3));
-                  if (pendingExerciseId) confirmAddExercise(pendingExerciseId, count);
-                }}
-                className="rounded-full bg-[var(--accent)] px-4 py-2 text-sm font-semibold text-[var(--accent-fg)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]"
-              >
-                Add
-              </button>
-            </div>
-          </DialogContent>
-        </DialogPortal>
-      </Dialog>
+      {structureOpen && (
+        <EditStructureSheet
+          onClose={() => setStructureOpen(false)}
+          onSaved={() => { setSelectedPos(null); setStructureOpen(false); }}
+          session={session}
+          logs={logs}
+        />
+      )}
 
-      <EditStructureSheet
-        open={structureOpen}
-        onClose={() => setStructureOpen(false)}
-        session={session}
-        logs={logs}
-        exerciseNames={exerciseNamesRef.current}
-      />
-
-      {/* Bottom panel */}
       <BottomPanel
         key={`${session.id}:${dockWeightUnit}:${dockDistanceUnit}:${activeCursor ? `${liveStructure.blocks[activeCursor.blockIdx]?.items[activeCursor.itemIdx]?.performedExerciseId}:${liveStructure.blocks[activeCursor.blockIdx]?.items[activeCursor.itemIdx]?.setTargets[activeCursor.slotIdx]?.id ?? activeCursor.slotIdx}:${!!activeCursor.isExtra}` : "done"}`}
         cursor={activeCursor}

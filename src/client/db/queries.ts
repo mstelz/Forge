@@ -7,7 +7,7 @@ export const listExercises = (): Promise<Exercise[]> =>
   forgeDB.exercises.orderBy("name").toArray();
 
 // Keep history-derived dates out of editable exercise records.
-export async function listLibraryExercises(): Promise<Exercise[]> {
+export async function exercisePickerData() {
   const [exercises, sessions, logs] = await Promise.all([
     listExercises(),
     forgeDB.sessions.where("status").equals("finished").toArray(),
@@ -15,20 +15,38 @@ export async function listLibraryExercises(): Promise<Exercise[]> {
   ]);
   // Workout dates can be edited independently of the original set timestamps.
   const finished = new Map(sessions.map((session) => [session.id, session.endedAt ?? session.startedAt]));
-  const latest = new Map<string, number>();
+  const history = new Map<string, { date: number; logs: SessionSetLog[]; sessions: Set<string> }>();
   for (const log of logs) {
     const usedAt = finished.get(log.sessionId);
     if (usedAt == null || log.status === "skipped") continue;
     // Extra slots are saved before the user enters a result.
     if (log.status === "extra" && log.reps == null && log.weightKg == null &&
         log.durationSec == null && log.distanceM == null) continue;
-    const previous = latest.get(log.exerciseId);
-    if (previous == null || usedAt > previous) latest.set(log.exerciseId, usedAt);
+    let entry = history.get(log.exerciseId);
+    if (!entry) {
+      entry = { date: usedAt, logs: [], sessions: new Set() };
+      history.set(log.exerciseId, entry);
+    }
+    entry.sessions.add(log.sessionId);
+    if (usedAt > entry.date) {
+      entry.date = usedAt;
+      entry.logs = [];
+    }
+    if (usedAt === entry.date && (!entry.logs.length || entry.logs[0]?.sessionId === log.sessionId)) {
+      entry.logs.push(log);
+    }
   }
-  return exercises.map((exercise) => ({
-    ...exercise,
-    lastUsedAt: latest.get(exercise.id) ?? exercise.lastUsedAt,
-  }));
+  return {
+    exercises: exercises.map((exercise) => ({
+      ...exercise,
+      lastUsedAt: history.get(exercise.id)?.date ?? exercise.lastUsedAt,
+    })),
+    history,
+  };
+}
+
+export async function listLibraryExercises(): Promise<Exercise[]> {
+  return (await exercisePickerData()).exercises;
 }
 
 export const getExerciseById = (id: string): Promise<Exercise | undefined> =>

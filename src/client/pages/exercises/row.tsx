@@ -1,7 +1,7 @@
 import { Link } from "react-router";
 import type { Exercise, Equipment } from "../../../shared";
 
-const TYPE_LABEL: Record<Exercise["type"], { label: string; color: string }> = {
+export const TYPE_LABEL: Record<Exercise["type"], { label: string; color: string }> = {
   strength: { label: "Strength", color: "text-amber-400 [[data-theme=light]_&]:text-amber-800" },
   cardio: { label: "Cardio", color: "text-teal-300 [[data-theme=light]_&]:text-teal-800" },
   mixed: { label: "Mixed", color: "text-violet-300 [[data-theme=light]_&]:text-violet-700" },
@@ -31,7 +31,7 @@ function localDay(timestamp: number) {
   return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / DAY_MS;
 }
 
-const lastUsedLabel = (lastUsedAt: number | null, createdAt: number): string => {
+export const lastUsedLabel = (lastUsedAt: number | null, createdAt: number): string => {
   if (lastUsedAt == null) {
     const ageDays = (Date.now() - createdAt) / DAY_MS;
     return ageDays < 14 ? "NEW" : "NEVER";
