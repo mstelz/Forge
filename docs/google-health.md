@@ -36,7 +36,19 @@ While the tunnel is running, use `http://localhost:8080` in that computer's brow
 
 Google's [Health setup guide](https://developers.google.com/health/setup) specifies External and personal test accounts. Testing refresh tokens expire after seven days. Reconnect in Settings when needed. Before distributing a shared client, check [Google Health verification requirements](https://developers.google.com/health/app-verification). A personal test does not establish eligibility for a production exemption.
 
-## 3. Configure Forge
+## 3. Save credentials in Settings
+
+1. In a browser, open **Settings → Google Health → Set up Google Health**. Enter the Forge server token if prompted. Only people you trust should have access to this single-user installation.
+2. Choose **Copy** next to the redirect URI and verify it matches the web client in Google Cloud. Enter the client ID and secret. Choose **Save & Connect** and authorize the requested read permissions in Google.
+3. Continue to step 4. On Unraid, keep the existing persistent `/data` mapping. No Google environment variables or extra restarts are needed.
+
+Forge encrypts the client credentials and refresh token in SQLite. It automatically creates a separate key file next to the database, normally `/data/forge.db.google-health.key` on Unraid. Protect the data directory and its backups. Anyone with both files can decrypt the credentials. Forge JSON exports exclude the credentials and key.
+
+Disconnecting stops imports and removes the refresh token. The saved client stays available for reconnection. To change it, disconnect and choose **Replace Google credentials**.
+
+### Optional server-managed configuration
+
+A complete configuration below takes precedence over browser setup. Keep it in place if you already connected using environment variables. To switch to browser setup, disconnect before removing the variables.
 
 Use a build that includes Google Health. Generate an encryption key once on a trusted machine with `openssl rand -hex 32`. Store it securely apart from the database. Keep the same key across restarts and upgrades.
 
@@ -53,9 +65,9 @@ GOOGLE_HEALTH_ENCRYPTION_KEY=replace-with-64-hex-characters
 
 Keep credentials out of source control, screenshots and chat. Restrict access to Forge and its backups. Anyone with access to this single-user instance can potentially see imported health data. Configure reverse proxies to avoid logging callback query strings.
 
-## 4. Connect and check the first import
+## 4. Check the first import
 
 1. For Galaxy Watch data, allow Samsung Health to write exercise, distance, heart rate and weight to Health Connect. In the Google Health phone app, use **Connections → Partner apps → Manage Health Connect** to grant access for the records you want uploaded. Refresh the Today tab. Only data that reaches Google Health can be imported. See [Google's sync guide](https://developers.google.com/health/data-management/sync/local-datastores).
-2. Open Forge in your browser at the address from step 1. Go to **Settings → Google Health**, connect and grant the requested read permissions. Confirm that the account shown by Google is the one you added as a test user.
+2. If you have yet to connect, open Forge in your browser at the address from step 1. Go to **Settings → Google Health**, connect and grant the requested read permissions. Confirm that the account shown by Google is the one you added as a test user.
 3. Check the sync status in Settings. Compare a recent activity in History and a weigh-in in Profile with their originals. If Google reports a redirect mismatch, compare the scheme, hostname, port, path and trailing slash in the OAuth client and Forge configuration.
 4. Disconnect in Settings to stop future imports. Previously imported entries remain in Forge. You can also remove access from [Google account connections](https://myaccount.google.com/connections).

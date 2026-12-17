@@ -49,6 +49,11 @@ it("binds consent to one browser, verifies identity, refreshes encrypted credent
       assert.equal(require("node:crypto").createHash("sha256").update(fields.get("code_verifier")).digest("base64url"),challenge);
       return Response.json({refresh_token:"long-secret", access_token:"short-secret", expires_in:3600,scope: permissions});
     };
+    const override = await app.request(origin+"/setup", {
+      method:"POST", headers:{Authorization:"Bearer admin",Origin:origin,"Content-Type":"application/json"},
+      body:JSON.stringify({clientId:"replacement.apps.googleusercontent.com",clientSecret:"mock-secret"})
+    });
+    assert.equal(override.status,409);
     const connect = async () => {
       const start = await request("/connect");
       assert.equal(start.headers.get("cache-control"),"no-store");

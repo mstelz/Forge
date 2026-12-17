@@ -10,3 +10,4 @@ data
 *.db*
 phone
 wear
+**/*.google-health.key

@@ -55,3 +55,14 @@ it("suggests a full callback only for HTTPS domains and loopback development", (
     expect(callbackSuggestion(origin)).toBeNull();
   }
 });
+
+it("submits credentials only in the setup POST and follows Google's consent URL", async () => {
+  const setup = {clientId:"test.apps.googleusercontent.com", clientSecret:"test-secret"};
+  const url = "https://accounts.google.com/o/oauth2/v2/auth?state=test";
+  const fetch = vi.fn().mockResolvedValue(Response.json({url}));
+  vi.stubGlobal("fetch", fetch);
+  expect(await googleRequest("setup", "admin", setup)).toEqual({type:"connect",url});
+  expect(fetch).toHaveBeenCalledWith("/api/v1/google-health/setup", expect.objectContaining({
+    method:"POST", body:JSON.stringify(setup), cache:"no-store", redirect:"error",
+  }));
+});

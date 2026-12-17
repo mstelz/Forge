@@ -64,7 +64,7 @@ Import `unraid/forge.xml` as a Community Applications template.
 | `GOOGLE_HEALTH_REDIRECT_URI` | Exact registered callback URL for this Forge installation |
 | `GOOGLE_HEALTH_ENCRYPTION_KEY` | Persistent 32-byte key in hex for Google credentials |
 
-Leave all four Google variables unset to disable the integration. See [Google Health setup](docs/google-health.md) for private network and Unraid instructions.
+To set up imports in the browser, leave the four Google variables unset and open **Settings → Google Health**. A complete server configuration takes precedence. See [Google Health setup](docs/google-health.md) for private network and Unraid instructions.
 
 ## Testing
 

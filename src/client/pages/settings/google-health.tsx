@@ -1,3 +1,5 @@
+import { callbackSuggestion } from "../../../shared/google-health";
+export { callbackSuggestion };
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router";
 import { z } from "zod";
@@ -7,6 +9,7 @@ import { reconcileNow } from "../../sync/reconcile";
 
 const statusSchema = z.object({
   configured: z.boolean(),
+  managedByEnv: z.boolean().optional(),
   connected: z.boolean(),
   lastSyncAt: z.int().nullable(),
   lastAccepted: z.int().nullable(),
@@ -14,20 +17,12 @@ const statusSchema = z.object({
   redirectUri: z.url().nullable(),
 });
 type Status = z.infer<typeof statusSchema>;
-type Action = "status" | "connect" | "sync" | "disconnect";
+type Setup = { clientId: string; clientSecret: string };
+type Action = "setup" | "status" | "connect" | "sync" | "disconnect";
 
 class RequestError extends Error {}
 
-export function callbackSuggestion(origin: string) {
-  const { hostname, protocol } = new URL(origin);
-  const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(hostname);
-  const domain = protocol === "https:" && /\.[a-z]{2,}$/i.test(hostname) &&
-    !/\.(local|lan|internal|home|test|arpa|localhost)$/i.test(hostname);
-  if (!loopback && !domain) return null;
-  return origin + "/api/v1/google-health/callback";
-}
-
-export async function googleRequest(action: Action, token: string) {
+export async function googleRequest(action: Action, token: string, setup?: Setup) {
   const post = action !== "status";
   const response = await fetch(`/api/v1/google-health/${action}`, {
     method: post ? "POST" : "GET",
@@ -35,7 +30,7 @@ export async function googleRequest(action: Action, token: string) {
       ...(token ? { Authorization: `Bearer ${token}` } : {}),
       ...(post ? { "Content-Type": "application/json" } : {}),
     },
-    body: post ? "{}" : undefined,
+    body: post ? JSON.stringify(action === "setup" ? setup : {}) : undefined,
     cache: "no-store",
     redirect: "error",
     signal: AbortSignal.timeout(action === "sync" ? 120000 : 15000),
@@ -53,7 +48,7 @@ export async function googleRequest(action: Action, token: string) {
 
   const url = new URL(data.url);
   if (url.origin !== "https://accounts.google.com" || url.username || url.password) throw new Error();
-  return { type: action, url: url.href } as const;
+  return { type: "connect", url: url.href } as const;
 }
 
 const primary = "min-h-11 font-semibold text-[var(--accent)] disabled:opacity-40";
@@ -80,11 +75,11 @@ export function GoogleHealth() {
     }, { replace: true });
   }, [params, setParams]);
 
-  async function request(action: Action, active = () => true) {
+  async function request(action: Action, active = () => true, setup?: Setup) {
     setPending(action);
     if (action !== "status") setMessage("");
     try {
-      const result = await googleRequest(action, token?.trim() ?? "");
+      const result = await googleRequest(action, token?.trim() ?? "", setup);
       if (!active()) return;
       switch (result.type) {
         case "locked":
@@ -144,15 +139,16 @@ export function GoogleHealth() {
         {status?.connected && <span className="font-semibold text-[var(--accent)]">Connected</span>}
       </div>
       {!status?.connected && <p>Forge reads workouts, distance, average heart rate and body weight from Google Health and stores them on this server. Anyone with access to this Forge history can see them. Forge sends no changes back to Google.</p>}
-      {status && !status.configured && <details>
-        <summary className="cursor-pointer py-2 font-semibold text-[var(--accent)]">Set up Google Health on this server</summary>
-        <p>Enable the Google Health API in Google Cloud. Create a web OAuth client and register the redirect URI.</p>
-        {callback
-          ? <code className="my-2 block select-all break-all rounded-lg bg-[var(--surface-elevated)] p-2">{callback}</code>
-          : <p className="my-2">Open Forge on an HTTPS domain you own or on localhost to see the redirect URI. Google doesn't accept a private network IP.</p>}
-        <p className="[overflow-wrap:anywhere]">Set GOOGLE_HEALTH_CLIENT_ID, GOOGLE_HEALTH_CLIENT_SECRET, GOOGLE_HEALTH_REDIRECT_URI and GOOGLE_HEALTH_ENCRYPTION_KEY on the server, then restart Forge.</p>
-        <button type="button" className={primary} disabled={!!pending} onClick={() => setRefresh(n => n + 1)}>Check setup</button>
-      </details>}
+      {status && !status.managedByEnv && !status.connected && (
+        android ? <p>Open Forge in your browser to set up Google Health.</p> :
+        <details open={!status.configured}>
+          <summary className="cursor-pointer py-2 font-semibold text-[var(--accent)]">
+            {status.configured ? "Replace Google credentials" : "Set up Google Health"}
+          </summary>
+          <ClientForm pending={pending} save={setup => void request("setup", undefined, setup)} />
+        </details>
+      )}
+      {status?.managedByEnv && <p>Google credentials are managed by your server environment.</p>}
       {status?.configured && !status.connected && <p>Forge starts with the last 30 days, then checks every 15 minutes. To avoid duplicates, use one import source per activity.</p>}
       {status?.connected && status.configured && <p>
         {status.lastSyncAt
@@ -180,5 +176,42 @@ export function GoogleHealth() {
         description="This stops Google Health imports for this server. Existing workouts and weight entries stay in Forge."
         pending={!!pending} tone="danger" confirmLabel="Disconnect" onConfirm={() => void request("disconnect")} />
     </div>
+  );
+}
+
+
+function ClientForm({ pending, save }: { pending: Action | null; save: (setup: Setup) => void }) {
+  const [copyLabel, setCopyLabel] = useState("Copy");
+  const uri = callbackSuggestion(window.location.origin);
+  if (!uri) return <p>Open Forge on an HTTPS domain you own or on localhost. Google doesn't accept a private network IP.</p>;
+  const field = "mt-1 block w-full rounded-lg border border-[var(--border)] bg-[var(--surface-elevated)] p-3 text-base text-[var(--text)]";
+  return (
+    <form autoComplete="off" className="space-y-3 py-2" onSubmit={event => {
+      event.preventDefault();
+      const form = event.currentTarget;
+      const data = new FormData(form);
+      save({ clientId: String(data.get("clientId")).trim(), clientSecret: String(data.get("clientSecret")).trim() });
+      (form.elements.namedItem("clientSecret") as HTMLInputElement).value = "";
+    }}>
+      <p>Register this redirect URI in your Google Cloud web client.</p>
+      <div className="flex items-center gap-2 rounded-lg bg-[var(--surface-elevated)] px-3">
+        <code className="min-w-0 flex-1 select-all break-all py-2">{uri}</code>
+        <button className={primary} type="button" onClick={async () => {
+          try { await navigator.clipboard.writeText(uri); setCopyLabel("Copied"); }
+          catch { setCopyLabel("Select and copy"); }
+        }}>{copyLabel}</button>
+      </div>
+      <label className="block font-medium">Client ID
+        <input required className={field} name="clientId" autoCapitalize="none" spellCheck={false}
+          maxLength={512} placeholder="…apps.googleusercontent.com" />
+      </label>
+      <label className="block font-medium">Client secret
+        <input required className={field} name="clientSecret" type="password" autoComplete="new-password" maxLength={1024} />
+      </label>
+      <p>Forge encrypts these credentials on your server. Google will ask for read access to your activity and health measurements.</p>
+      <button disabled={!!pending} className="min-h-11 w-full rounded-lg bg-[var(--accent)] px-4 text-sm font-semibold text-[var(--accent-fg)] disabled:opacity-50">
+        {pending === "setup" ? "Saving…" : "Save & Connect"}
+      </button>
+    </form>
   );
 }
