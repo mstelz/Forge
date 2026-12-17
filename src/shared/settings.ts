@@ -9,7 +9,7 @@ import { z } from "zod";
 export const SETTINGS_ID = "00000000-0000-0000-0000-000000000001";
 
 export const SettingsSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   weightUnit: z.enum(["kg", "lb"]).default("kg"),
   distanceUnit: z.enum(["m", "km", "mi"]).default("km"),
   heightUnit: z.enum(["cm", "ft"]).default("cm"),

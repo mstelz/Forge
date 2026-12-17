@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { ExerciseTypeEnum, MuscleEnum } from "./enums";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const name = z.string().trim().min(1).max(100);
 
 const aliases = z

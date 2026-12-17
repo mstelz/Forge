@@ -5,9 +5,9 @@ export const HistoryFilterSchema = z.object({
   range: z.enum(['all', 'week', 'month', 'year', 'custom']).default('all'),
   from: z.number().int().optional(),
   to: z.number().int().optional(),
-  routine: z.string().uuid().optional(),
-  program: z.string().uuid().optional(),
-  exercise: z.string().uuid().optional(),
+  routine: z.guid().optional(),
+  program: z.guid().optional(),
+  exercise: z.guid().optional(),
   q: z.string().optional(),
   cursor: z.string().optional(),
   limit: z.number().int().min(1).max(200).default(50),
@@ -15,12 +15,12 @@ export const HistoryFilterSchema = z.object({
 export type HistoryFilter = z.infer<typeof HistoryFilterSchema>;
 
 export const SessionSummarySchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   title: z.string().nullable(),
   sourceType: SessionSourceTypeEnum,
-  sourceRoutineId: z.string().uuid().nullable(),
+  sourceRoutineId: z.guid().nullable(),
   sourceRoutineName: z.string().nullable(),
-  sourceProgramId: z.string().uuid().nullable(),
+  sourceProgramId: z.guid().nullable(),
   sourceProgramName: z.string().nullable(),
   sourceProgramWeekIndex: z.number().int().nullable(),
   sourceProgramDayIndex: z.number().int().nullable(),

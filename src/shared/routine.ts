@@ -18,7 +18,7 @@ export const MODE_VALUES = ["uniform", "per_set"] as const;
 export const ModeEnum = z.enum(MODE_VALUES);
 export type Mode = z.infer<typeof ModeEnum>;
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const orderInt = z.number().int().nonnegative();
 const reps = z.number().int().min(1).max(999);
 

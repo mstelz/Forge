@@ -23,12 +23,12 @@ export function setVolumeKg(log: { weightKg: number | null; reps: number | null;
 }
 
 export const SessionSetLogSchema = z.object({
-  id: z.string().uuid(),
-  sessionId: z.string().uuid(),
-  performedExerciseId: z.string().uuid(),
+  id: z.guid(),
+  sessionId: z.guid(),
+  performedExerciseId: z.guid(),
   exerciseId: z.string(),
-  sessionItemId: z.string().uuid(),
-  plannedSetId: z.string().uuid().nullable(),
+  sessionItemId: z.guid(),
+  plannedSetId: z.guid().nullable(),
   order: z.number().int(),
   reps: z.number().int().nullable(),
   weightKg: z.number().nullable(),
@@ -79,12 +79,12 @@ export const SessionSetLogSchema = z.object({
 export type SessionSetLog = z.infer<typeof SessionSetLogSchema>;
 
 export const SessionSetLogCreateInput = z.object({
-  id: z.string().uuid(),
-  sessionId: z.string().uuid(),
-  performedExerciseId: z.string().uuid(),
+  id: z.guid(),
+  sessionId: z.guid(),
+  performedExerciseId: z.guid(),
   exerciseId: z.string(),
-  sessionItemId: z.string().uuid(),
-  plannedSetId: z.string().uuid().nullable().optional(),
+  sessionItemId: z.guid(),
+  plannedSetId: z.guid().nullable().optional(),
   order: z.number().int(),
   reps: z.number().int().nullable().optional(),
   weightKg: z.number().nullable().optional(),

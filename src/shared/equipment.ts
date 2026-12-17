@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-const uuid = z.string().uuid();
+const uuid = z.guid();
 const name = z.string().trim().min(1).max(100);
 
 export const EquipmentSchema = z.object({

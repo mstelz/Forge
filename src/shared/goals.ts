@@ -22,7 +22,7 @@ export type GoalDirection = z.infer<typeof GoalDirectionEnum>;
 // ─── Base schema ─────────────────────────────────────────────────────────────
 
 export const GoalBaseSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   category: GoalCategoryEnum,
   title: z.string().trim().min(1).max(120),
   direction: GoalDirectionEnum,
@@ -30,8 +30,8 @@ export const GoalBaseSchema = z.object({
   targetValue: z.number().finite().nullable(),
   currentValue: z.number().finite().nullable(),
   unit: z.string().trim().min(1).max(16).nullable(),
-  linkedExerciseId: z.string().uuid().nullable(),
-  linkedProgramRunId: z.string().uuid().nullable(),
+  linkedExerciseId: z.guid().nullable(),
+  linkedProgramRunId: z.guid().nullable(),
   deadline: z.number().int().nullable(),
   notes: z.string().max(4000).nullable(),
   status: GoalStatusEnum,
@@ -176,5 +176,5 @@ export type GoalCreate = z.infer<typeof GoalCreateSchema>;
  * The id field is required; all others are optional.
  */
 export const GoalUpdateSchema = GoalBaseSchema.partial()
-  .extend({ id: z.string().uuid() });
+  .extend({ id: z.guid() });
 export type GoalUpdate = z.infer<typeof GoalUpdateSchema>;

@@ -26,7 +26,7 @@ export type PendingStatus = z.infer<typeof PendingStatusEnum>;
  * union below, which is what client code consumes.
  */
 export const PendingWriteSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   entity: PendingEntityEnum,
   op: PendingOpEnum,
   payload: z.unknown(),

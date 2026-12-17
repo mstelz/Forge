@@ -4,14 +4,14 @@ import { z } from "zod";
 // ─── LiveStructure schemas ────────────────────────────────────────────────────
 
 export const LiveStructureSlotSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   order: z.number().int(),
   setType: z.string(),
 }).passthrough();
 
 export const LiveStructureItemSchema = z.object({
-  performedExerciseId: z.string().uuid(),
-  sessionItemId: z.string().uuid(),
+  performedExerciseId: z.guid(),
+  sessionItemId: z.guid(),
   exerciseId: z.string(),
   setCount: z.number().int(),
   setTargets: z.array(LiveStructureSlotSchema),
@@ -57,7 +57,7 @@ export const RestTimerSchema = z.object({
 export type RestTimer = z.infer<typeof RestTimerSchema>;
 
 export const SessionSchema = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   status: SessionStatusEnum,
   sourceType: SessionSourceTypeEnum,
   sourceRoutineId: z.string().nullable(),
@@ -79,7 +79,7 @@ export const SessionSchema = z.object({
 export type Session = z.infer<typeof SessionSchema>;
 
 export const SessionCreateInput = z.object({
-  id: z.string().uuid(),
+  id: z.guid(),
   sourceType: SessionSourceTypeEnum,
   sourceRoutineId: z.string().nullable().optional(),
   sourceProgramId: z.string().nullable().optional(),
