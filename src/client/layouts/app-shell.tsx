@@ -1,3 +1,4 @@
+import { android } from "../lib/android";
 import { useCallback, useRef, useState } from "react";
 import type { RefObject } from "react";
 import {
@@ -34,7 +35,7 @@ export function AppShell() {
         onOpenChange={setDrawerOpen}
         restoreFocusTo={openerRef}
       />
-      <SWUpdateBanner />
+      {!android && <SWUpdateBanner />}
       <FlusherTroubleBanner />
       <Outlet context={{ openDrawer }} />
     </div>

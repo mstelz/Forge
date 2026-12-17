@@ -398,3 +398,14 @@ export const goals = sqliteTable(
     linkedProgramRunIdx: index("idx_goals_linked_program_run").on(t.linkedProgramRunId),
   }),
 );
+
+// Coordinates and heart rate stay out of the general session sync and export.
+export const runRecordings = sqliteTable(
+  "run_recordings",
+  {
+    sessionId: text("session_id").primaryKey().references(() => sessions.id, { onDelete: "cascade" }),
+    uploadedAt: integer("uploaded_at").notNull(),
+    recording: text("recording").notNull(),
+  },
+  (t) => ({ uploadedIdx: index("idx_run_recordings_uploaded").on(t.uploadedAt) }),
+);

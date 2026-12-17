@@ -9,7 +9,10 @@ import { summarizeSession } from "../../lib/session/summary";
 import { forgeDB } from "../../db/forge-db";
 import { SettingsContext } from "../../contexts/settings-context";
 import { formatWeight, formatDistance } from "../../lib/units";
-import { formatDurationMs, formatMmSs } from "../../lib/time";
+import { healthProviderName, healthSummary } from "../../lib/health-connect";
+import { RunDetail } from "./run-detail";
+import { isRunSession, runPace } from "../../lib/run-route";
+import { formatDurationMs, formatMmSs, formatHms } from "../../lib/time";
 import { reopenSession, updateSessionTimes, deleteSession } from "../../db/mutations";
 import { reconcileProgramRuns } from "../../sync/program-run-reconciler";
 import { queryKeys } from "../../db/query-keys";
@@ -120,6 +123,10 @@ export function SessionDetailPage() {
   }
 
   const allLogs = logs ?? [];
+  const imported = healthSummary(session.liveStructure);
+  const runLog = isRunSession(session.liveStructure, session.id)
+    ? allLogs.find(log => log.distanceM != null && log.durationSec != null) : undefined;
+  const runUnit = distanceUnit === "mi" ? "mi" : "km";
   const durationMs = session.endedAt != null ? session.endedAt - session.startedAt : 0;
 
   const priorLogs = (allSessionLogs ?? []).filter((l) => l.sessionId !== session.id);
@@ -216,7 +223,7 @@ export function SessionDetailPage() {
           >
             <TrashIcon />
           </button>
-          <button
+          {!imported && <button
             type="button"
             aria-label="Edit workout"
             title="Edit workout"
@@ -249,7 +256,7 @@ export function SessionDetailPage() {
             className="rounded-md p-2 text-[var(--text-muted)] hover:text-[var(--text)] focus:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] disabled:opacity-40"
           >
             {reopening ? <SpinnerIcon /> : <EditIcon />}
-          </button>
+          </button>}
         </div>
       </header>
 
@@ -259,7 +266,12 @@ export function SessionDetailPage() {
           <h2 className="text-2xl font-bold text-[var(--text)]">
             {session.title ?? "Freeform Session"}
           </h2>
-          {editingTimes ? (
+          {imported ? (
+            <p className="mt-1 text-sm text-[var(--text-muted)]">
+              {formatDate(session.startedAt)} · {healthProviderName(imported)}
+              {imported.provider !== "google" && <span className="block break-all">{imported.source === "com.sec.android.app.shealth" ? "Samsung Health" : imported.source}</span>}
+            </p>
+          ) : editingTimes ? (
             <div className="mt-2 space-y-2">
               <div className="flex flex-col gap-1">
                 <label className="text-[10px] font-semibold uppercase tracking-wider text-[var(--text-subtle)]">
@@ -337,14 +349,30 @@ export function SessionDetailPage() {
           )}
         </div>
 
-        {/* Metric tiles */}
-        <div className="grid grid-cols-3 gap-2">
-          <MetricTile label="Volume" value={formatWeight(volumeKg, weightUnit)} />
-          <MetricTile label="Sets" value={String(setCount)} />
-          <MetricTile label="PRs" value={String(prCount)} />
-        </div>
+        {imported ? (
+          <div className="grid grid-cols-2 gap-2">
+            <MetricTile label="Duration" value={formatHms(imported.durationSec)} />
+            {imported.distanceM != null && <MetricTile label="Distance" value={formatDistance(imported.distanceM, runUnit)} />}
+            {!!imported.distanceM && (imported.kind === "run" || imported.kind === "walk") &&
+              <MetricTile label="Pace" value={runPace(imported.durationSec, imported.distanceM, runUnit)} />}
+            {imported.avgHeartRate != null && <MetricTile label="Avg heart rate" value={Math.round(imported.avgHeartRate) + " bpm"} />}
+          </div>
+        ) : runLog ? <>
+          <div className="grid grid-cols-3 gap-2">
+            <MetricTile label="Distance" value={formatDistance(runLog.distanceM!, runUnit)} />
+            <MetricTile label="Active time" value={formatHms(runLog.durationSec!)} />
+            <MetricTile label="Pace" value={runPace(runLog.durationSec!, runLog.distanceM!, runUnit)} />
+          </div>
+          <RunDetail key={session.id} id={session.id} unit={runUnit} />
+        </> : <>
+          <div className="grid grid-cols-3 gap-2">
+            <MetricTile label="Volume" value={formatWeight(volumeKg, weightUnit)} />
+            <MetricTile label="Sets" value={String(setCount)} />
+            <MetricTile label="PRs" value={String(prCount)} />
+          </div>
 
-        <SessionMuscles logs={allLogs} />
+          <SessionMuscles logs={allLogs} />
+        </>}
 
         {recordsByExercise.size > 0 && (
           <section aria-labelledby="session-records-heading" className="rounded-[var(--radius-card)] bg-[var(--surface)] p-4">
@@ -477,7 +505,7 @@ export function SessionDetailPage() {
             onClick={(e) => e.stopPropagation()}
           >
             <p className="text-base font-semibold text-[var(--text)]">Delete this workout?</p>
-            <p className="text-sm text-[var(--text-muted)]">This can't be undone.</p>
+            <p className="text-sm text-[var(--text-muted)]">{imported ? `This removes the workout from Forge. The original stays in ${healthProviderName(imported)}.` : "This can't be undone."}</p>
             <div className="flex gap-2 pt-1">
               <button
                 type="button"

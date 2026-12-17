@@ -1,3 +1,4 @@
+import { android, sendToAndroid } from "../lib/android";
 /**
  * triggerExport() — one-tap export entry point.
  *
@@ -37,6 +38,7 @@ function localDateStr(): string {
 // Trigger a browser download from a JSON string
 // ---------------------------------------------------------------------------
 function downloadJson(json: string, filename: string): void {
+  if (android) return sendToAndroid(`export:${json}`);
   const blob = new Blob([json], { type: "application/json" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -253,6 +255,10 @@ export async function triggerExport(): Promise<ExportResult> {
     try {
       const res = await fetch("/api/v1/export");
       if (res.ok) {
+        if (android) {
+          sendToAndroid(`export:${await res.text()}`);
+          return { ok: true };
+        }
         const blob = await res.blob();
         const disposition = res.headers.get("Content-Disposition");
         const filename =

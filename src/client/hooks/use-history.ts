@@ -1,3 +1,4 @@
+import { healthSummary } from "../lib/health-connect";
 import { setVolumeKg } from "../../shared/session-log";
 import { useMemo, useEffect } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -143,6 +144,7 @@ function computeSummaries(
       setCount,
       volumeKg,
       durationMs,
+      healthConnect: healthSummary(session.liveStructure),
       hasPr: false,
     });
   }

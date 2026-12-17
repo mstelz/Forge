@@ -1,3 +1,6 @@
+import { android, sendToAndroid } from "../../lib/android";
+import { GoogleHealth } from "./google-health";
+import { DevicePairing } from "./wear-pairing";
 import { lockScreenEnabled, setLockScreen, refreshRestNotifications } from "../../lib/rest-notifications";
 import { useContext, useRef, useState } from "react";
 import { useOutletContext } from "react-router";
@@ -377,7 +380,7 @@ export function SettingsPage() {
             <p className="text-xs text-[var(--text-muted)]">Saved on this device. Sound uses media volume and the current speaker or headphones.</p>
             <button type="button" onClick={testRestAlert} disabled={restAlertMode === "silent"} className="ml-3 min-h-11 shrink-0 text-xs font-semibold text-[var(--accent)] disabled:opacity-40">Test alert</button>
           </SettingsRow>
-          <SettingsRow>
+          {!android && <SettingsRow>
             <div className="pr-4">
               <SettingsLabel>Workout notification</SettingsLabel>
               <p className="mt-1 text-xs text-[var(--text-muted)]">
@@ -385,10 +388,35 @@ export function SettingsPage() {
               </p>
             </div>
             <ToggleSwitch label="Workout notification" checked={lockScreen} onChange={changeLockScreen} />
-          </SettingsRow>
+          </SettingsRow>}
         </div>
 
-        {/* ─── UNITS & DISPLAY ─── */}
+        <SectionHeader label="WEAR OS" />
+        <DevicePairing device="wear" />
+        <SectionHeader label="GOOGLE HEALTH" />
+        <GoogleHealth />
+        <SectionHeader label="ANDROID PHONE" />
+        {android ? (
+          <div className="mx-4 overflow-hidden rounded-[var(--radius-card)] bg-[var(--surface)]">
+            {(["health", "server"] as const).map(action => (
+              <button key={action} type="button"
+                onClick={() => {
+                  try { sendToAndroid(action); }
+                  catch { toast("Forge is still starting. Try again."); }
+                }}
+                className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium">{action === "health" ? "Health Connect" : "Forge server"}</span>
+                  <span className="mt-1 block break-words text-xs text-[var(--text-muted)]">
+                    {action === "health" ? "Choose what to send and import automatically" : window.location.host}
+                  </span>
+                </span>
+                <ChevronRight size={18} className="shrink-0 text-[var(--text-muted)]" />
+              </button>
+            ))}
+          </div>
+        ) : <DevicePairing device="health-connect" />}
+
         <SectionHeader label="UNITS & DISPLAY" />
         <div className="rounded-[var(--radius-card)] overflow-hidden mx-4">
           <SettingsRow>

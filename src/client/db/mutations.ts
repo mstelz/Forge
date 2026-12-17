@@ -183,6 +183,13 @@ export async function logSetBatch(
     forgeDB.sessionSetLogs,
     forgeDB.pendingWrites,
     async () => {
+      // A watch log may have arrived between rendering the form and tapping Save.
+      if (newLog.plannedSetId) {
+        const existing = await forgeDB.sessionSetLogs.where("plannedSetId").equals(newLog.plannedSetId)
+          .and(log => log.sessionId === newLog.sessionId &&
+            log.performedExerciseId === newLog.performedExerciseId && log.status === "logged").first();
+        if (existing) throw new Error("This set was already logged. Select it to edit.");
+      }
       if (prevLogUpdate) {
         await forgeDB.sessionSetLogs.put(prevLogUpdate);
         await forgeDB.pendingWrites.add(enqueue("session_log", "update", prevLogUpdate));

@@ -1,3 +1,4 @@
+import { plannedSlotTaken } from "./sessions";
 import { Hono } from "hono";
 import { eq, and } from "drizzle-orm";
 import { db, sqlite } from "../../db/client";
@@ -258,6 +259,9 @@ function applySessionLog(entry: { id: string; op: string; payload: Payload }): I
     if (existing) return { id: entry.id, status: "conflict", code: 409 };
     const session = db.select({ status: sessions.status }).from(sessions).where(eq(sessions.id, sessionId)).get();
     if (!session) return { id: entry.id, status: "conflict", code: 404 };
+    if (plannedSlotTaken(sessionId, entry.payload.performedExerciseId, entry.payload.plannedSetId)) {
+      return { id: entry.id, status: "conflict", code: 409 };
+    }
     db.insert(sessionSetLogs).values({
       id,
       sessionId,

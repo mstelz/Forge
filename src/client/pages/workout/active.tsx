@@ -1,3 +1,4 @@
+import { followWatchWorkout } from "../../sync/watch-workout";
 import { useRestTimer } from "./logger/rest-timer";
 import { prepareRestAlertAudio } from "../../lib/rest-alert";
 import { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo, useReducer, useId, type MutableRefObject, type ReactNode } from "react";
@@ -1705,7 +1706,7 @@ export function ActiveWorkoutPage() {
 
   // ── Reactive live-query invalidation ──────────────────────────────────────
   useEffect(() => {
-    const sub = liveQuery(() => forgeDB.sessions.count()).subscribe({
+    const sub = liveQuery(getActiveSession).subscribe({
       next: () => {
         qc.invalidateQueries({ queryKey: queryKeys.sessions.active() });
       },
@@ -1725,10 +1726,11 @@ export function ActiveWorkoutPage() {
   }, [session, sessionLoading, navigate]);
 
   const sessionId = session?.id;
+  useEffect(() => sessionId ? followWatchWorkout(sessionId) : undefined, [sessionId]);
 
   useEffect(() => {
     if (!sessionId) return;
-    const sub = liveQuery(() => forgeDB.sessionSetLogs.count()).subscribe({
+    const sub = liveQuery(() => listSessionLogs(sessionId)).subscribe({
       next: () => {
         qc.invalidateQueries({ queryKey: queryKeys.sessions.logs(sessionId) });
       },

@@ -1,8 +1,9 @@
 import { Hono } from "hono";
 import { z } from "zod";
-import { eq, and, desc, asc, gte, lt, isNull } from "drizzle-orm";
-import { db } from "../../db/client";
-import { sessions, sessionSetLogs } from "../../db/schema";
+import { eq, and, or, inArray, desc, asc, gte, lt, isNull } from "drizzle-orm";
+import { db, sqlite } from "../../db/client";
+import { requireForgeToken } from "../auth";
+import { sessions, sessionSetLogs, runRecordings } from "../../db/schema";
 import {
   SessionCreateInput,
   SessionUpdateInput,
@@ -27,7 +28,7 @@ type SessionSetLogRow = typeof sessionSetLogs.$inferSelect;
 // ---------------------------------------------------------------------------
 // Row → domain mappers
 // ---------------------------------------------------------------------------
-function rowToSession(row: SessionRow): Session {
+export function rowToSession(row: SessionRow): Session {
   return {
     id: row.id,
     status: row.status as Session["status"],
@@ -50,7 +51,7 @@ function rowToSession(row: SessionRow): Session {
   };
 }
 
-function rowToLog(row: SessionSetLogRow): SessionSetLog {
+export function rowToLog(row: SessionSetLogRow): SessionSetLog {
   return {
     id: row.id,
     sessionId: row.sessionId,
@@ -81,6 +82,31 @@ function rowToLog(row: SessionSetLogRow): SessionSetLog {
 // Routes: Sessions
 // ---------------------------------------------------------------------------
 
+sessionsRoute.get("/:id/run", requireForgeToken, c => {
+  c.header("Cache-Control", "private, no-store");
+  const run = db.select().from(runRecordings).where(eq(runRecordings.sessionId, c.req.param("id"))).get();
+  if (!run) return notFound(c);
+  return c.body(run.recording, 200, { "Content-Type": "application/json" });
+});
+
+sessionsRoute.get("/:id/watch-state", c => {
+  c.header("Cache-Control", "no-store");
+  if (!sqlite.query("SELECT 1 FROM wear_device WHERE token_hash LIKE 'v2:%' OR token_hash LIKE 'v3:%'").get()) return c.body(null, 204);
+  const row = db.select().from(sessions).where(eq(sessions.id, c.req.param("id"))).get();
+  if (!row || row.status !== "in_progress" || row.archivedAt != null ||
+      String(row.updatedAt) === c.req.query("since")) return c.body(null, 204);
+  const logs = db.select().from(sessionSetLogs).where(eq(sessionSetLogs.sessionId, row.id))
+    .orderBy(asc(sessionSetLogs.loggedAt)).all().map(rowToLog);
+  return c.json({ restTimer: row.restTimer, updatedAt: row.updatedAt, logs });
+});
+
+export function plannedSlotTaken(sessionId: string, performedId: string, plannedId?: string | null) {
+  return plannedId && db.select({ id: sessionSetLogs.id }).from(sessionSetLogs).where(and(
+    eq(sessionSetLogs.sessionId, sessionId), eq(sessionSetLogs.performedExerciseId, performedId),
+    eq(sessionSetLogs.plannedSetId, plannedId), eq(sessionSetLogs.status, "logged"),
+  )).get();
+}
+
 // GET /sessions
 sessionsRoute.get("/", async (c) => {
   const since = Number(c.req.query("since") ?? 0);
@@ -96,7 +122,12 @@ sessionsRoute.get("/", async (c) => {
 sessionsRoute.get("/logs", async (c) => {
   const since = Number(c.req.query("since") ?? 0);
   const logs = since > 0
-    ? await db.select().from(sessionSetLogs).where(gte(sessionSetLogs.loggedAt, since)).orderBy(asc(sessionSetLogs.loggedAt)).all()
+    ? await db.select().from(sessionSetLogs).where(or(
+        gte(sessionSetLogs.loggedAt, since),
+        // Offline watch uploads may arrive long after the original finish time.
+        inArray(sessionSetLogs.sessionId, db.select({ id: runRecordings.sessionId }).from(runRecordings)
+          .where(gte(runRecordings.uploadedAt, since))),
+      )).orderBy(asc(sessionSetLogs.loggedAt)).all()
     : await db.select().from(sessionSetLogs).orderBy(asc(sessionSetLogs.loggedAt)).all();
   return c.json({ logs: logs.map(rowToLog) });
 });
@@ -353,6 +384,9 @@ sessionsRoute.post("/:id/logs", async (c) => {
     .get();
   if (existing) return idConflict(c, input.id);
 
+  if (plannedSlotTaken(sessionId, input.performedExerciseId, input.plannedSetId)) {
+    return apiError(c, 409, { error: "slot_taken" });
+  }
   db.insert(sessionSetLogs)
     .values({
       id: input.id,

@@ -20,6 +20,9 @@ Full rationale in [docs/decisions/0004-tech-stack.md](docs/decisions/0004-tech-s
 - **Settings** — unit preferences and app configuration
 - **REST API** — stable API for scripting and external tooling
 - **PWA** — mobile-first, installable, works offline
+- **[Google Health](docs/google-health.md)** — import workouts and body weight through the server without installing Forge on your phone
+- **[Android app](phone/README.md)** — use Forge offline and sync workouts both ways with Health Connect on Android 14 or later
+- **[Wear OS companion](wear/README.md)** — log sets, adjust rests and record GPS runs with optional run/walk intervals
 
 ## Dev
 
@@ -56,6 +59,12 @@ Import `unraid/forge.xml` as a Community Applications template.
 | Variable | Description |
 |---|---|
 | `FORGE_TOKEN` | Bearer token for API authentication |
+| `GOOGLE_HEALTH_CLIENT_ID` | Optional Google OAuth web client ID |
+| `GOOGLE_HEALTH_CLIENT_SECRET` | Server-side secret for the OAuth client |
+| `GOOGLE_HEALTH_REDIRECT_URI` | Exact registered callback URL for this Forge installation |
+| `GOOGLE_HEALTH_ENCRYPTION_KEY` | Persistent 32-byte key in hex for Google credentials |
+
+Leave all four Google variables unset to disable the integration. See [Google Health setup](docs/google-health.md) for private network and Unraid instructions.
 
 ## Testing
 

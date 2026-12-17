@@ -1,3 +1,4 @@
+import { HealthConnectSummarySchema } from "./health-connect";
 import { z } from "zod";
 import { SessionSourceTypeEnum } from "./session";
 
@@ -30,6 +31,7 @@ export const SessionSummarySchema = z.object({
   setCount: z.number().int(),
   volumeKg: z.number(),
   durationMs: z.number().int(),
+  healthConnect: HealthConnectSummarySchema.optional(),
   hasPr: z.boolean(),
 });
 export type SessionSummary = z.infer<typeof SessionSummarySchema>;

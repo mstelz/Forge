@@ -13,3 +13,5 @@ export * from "./export";
 export * from "./settings";
 export * from "./profile";
 export * from "./version";
+export * from "./run";
+export * from "./health-connect";

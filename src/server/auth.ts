@@ -1,4 +1,4 @@
-import type { Hono } from "hono";
+import type { Hono, MiddlewareHandler } from "hono";
 
 /**
  * v1 auth: single shared bearer token via FORGE_TOKEN env var.
@@ -6,15 +6,14 @@ import type { Hono } from "hono";
  * See docs/decisions/0006-auth-deferred.md.
  */
 export function auth<T extends Hono>(app: T): T {
-  const token = process.env.FORGE_TOKEN;
-  if (!token) return app;
-
-  app.use("*", async (c, next) => {
-    const header = c.req.header("Authorization");
-    if (header !== `Bearer ${token}`) {
-      return c.json({ error: "unauthorized" }, 401);
-    }
-    return next();
-  });
+  app.use("*", requireForgeToken);
   return app;
 }
+
+export const requireForgeToken: MiddlewareHandler = async (c, next) => {
+  const token = process.env.FORGE_TOKEN;
+  if (token && c.req.header("Authorization") !== `Bearer ${token}`) {
+    return c.json({ error: "unauthorized" }, 401);
+  }
+  await next();
+};

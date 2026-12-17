@@ -1,0 +1,52 @@
+plugins {
+    id 'com.android.application' version '8.11.1'
+    id 'org.jetbrains.kotlin.android' version '2.2.21'
+}
+
+android {
+    namespace 'app.forge.phone'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'app.forge.phone'
+        minSdk 34
+        targetSdk 35
+        versionCode 4
+        versionName '0.4'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget = org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_17
+    }
+}
+
+// Keep the APK's offline UI and the browser UI on the same React sources.
+def repo = rootProject.projectDir.parentFile
+def webOutput = layout.buildDirectory.dir('web')
+def bundleForge = tasks.register('bundleForge', Exec) {
+    workingDir repo
+    inputs.files(fileTree(new File(repo, 'src/client')), fileTree(new File(repo, 'src/shared')),
+        fileTree(new File(repo, 'public')), new File(repo, 'vite.config.ts'),
+        new File(repo, 'package.json'), new File(repo, 'bun.lock'))
+    outputs.dir(webOutput)
+    commandLine 'bun', 'run', 'vite', 'build', '--mode', 'android', '--outDir',
+        webOutput.get().asFile.absolutePath, '--emptyOutDir'
+}
+def packageForge = tasks.register('packageForge', Sync) {
+    dependsOn bundleForge
+    from webOutput
+    exclude '**/*.map', 'sw.js', 'manifest.webmanifest'
+    into layout.buildDirectory.dir('generated/forgeAssets')
+}
+android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('generated/forgeAssets'))
+tasks.named('preBuild').configure { dependsOn packageForge }

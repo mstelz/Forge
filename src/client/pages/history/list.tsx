@@ -1,3 +1,4 @@
+import { healthProviderName } from "../../lib/health-connect";
 import { useState, useMemo, useContext, useEffect } from "react";
 import { Link, useOutletContext } from "react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
@@ -270,7 +271,7 @@ function SessionRow({ session, exerciseName }: { session: SessionSummary; exerci
   const d = new Date(session.endedAt);
   const dayNum = d.getDate();
   const subtitle = sessionSubtitle(session);
-  const microLine = [
+  const microLine = session.healthConnect ? `${healthProviderName(session.healthConnect)} · ${formatMins(session.durationMs)} min` : [
     `${session.exerciseCount} exercises`,
     `${session.setCount} sets`,
     `${formatMins(session.durationMs)} min`,
