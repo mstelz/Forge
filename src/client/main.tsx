@@ -1,3 +1,4 @@
+import { watchRestNotifications } from "./lib/rest-notifications";
 import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -17,10 +18,12 @@ import { deviceTimeZone } from "./lib/zoned-date";
 
 installGlobalErrorHandler();
 initTheme();
+watchRestNotifications();
 
 const queryClient = new QueryClient({
   defaultOptions: {
-    queries: { staleTime: 30_000, refetchOnWindowFocus: false },
+    // Forge queries read local IndexedDB. Only the sync layer needs a connection.
+    queries: { networkMode: "always", staleTime: 30_000, refetchOnWindowFocus: false },
   },
 });
 

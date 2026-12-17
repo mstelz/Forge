@@ -1,5 +1,6 @@
 /// <reference lib="WebWorker" />
-import { precacheAndRoute, cleanupOutdatedCaches } from "workbox-precaching";
+import "./rest-worker";
+import { precacheAndRoute, cleanupOutdatedCaches, matchPrecache } from "workbox-precaching";
 
 declare const self: ServiceWorkerGlobalScope;
 
@@ -12,13 +13,13 @@ self.addEventListener("message", (event) => {
   if (event.data?.type === "SKIP_WAITING") self.skipWaiting();
 });
 
-// SPA navigation fallback — all navigations serve /index.html
+// Workbox stores index.html under a revisioned key, including on offline restarts.
 self.addEventListener("fetch", (event) => {
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)
-        .then((r) => (r.ok ? r : caches.match("/index.html").then((c) => c ?? r)))
-        .catch(() => caches.match("/index.html").then((r) => r ?? Response.error())),
+        .then((r) => (r.ok ? r : matchPrecache("/index.html").then((c) => c ?? r)))
+        .catch(() => matchPrecache("/index.html").then((r) => r ?? Response.error())),
     );
   }
 });

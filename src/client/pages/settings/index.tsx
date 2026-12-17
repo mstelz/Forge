@@ -1,3 +1,4 @@
+import { lockScreenEnabled, setLockScreen, refreshRestNotifications } from "../../lib/rest-notifications";
 import { useContext, useRef, useState } from "react";
 import { useOutletContext } from "react-router";
 import { ChevronRight } from "lucide-react";
@@ -89,11 +90,12 @@ interface ToggleSwitchProps {
   label?: string;
 }
 
-function ToggleSwitch({ checked, onChange }: ToggleSwitchProps) {
+function ToggleSwitch({ checked, onChange, label }: ToggleSwitchProps) {
   return (
     <button
       type="button"
       role="switch"
+      aria-label={label}
       aria-checked={checked}
       onClick={() => onChange(!checked)}
       className={[
@@ -239,12 +241,28 @@ export function SettingsPage() {
   const importInputRef = useRef<HTMLInputElement>(null);
   const deviceZone = deviceTimeZone();
   const toast = useToast();
+  const [lockScreen, setEnabled] = useState(lockScreenEnabled);
+  const [requesting, setRequesting] = useState(false);
+  const changeLockScreen = async (enabled: boolean) => {
+    if (requesting) return;
+    setRequesting(true);
+    try {
+      const push = await setLockScreen(enabled);
+      setEnabled(enabled);
+      if (enabled && !push) toast("Background alerts unavailable. Keep Forge open or retry online.");
+    } catch (error) {
+      toast(error instanceof Error ? error.message : "Could not enable notifications.");
+    } finally {
+      setRequesting(false);
+    }
+  };
   const [restAlertMode, setAlertMode] = useState(getRestAlertMode);
   const alertAudioRef = useRef<AudioContext | null>(null);
 
   const changeRestAlert = (mode: RestAlertMode) => {
     try {
       setRestAlertMode(mode);
+      if (lockScreen) refreshRestNotifications();
       setAlertMode(mode);
       prepareRestAlertAudio(alertAudioRef);
     } catch {
@@ -358,6 +376,15 @@ export function SettingsPage() {
           <SettingsRow>
             <p className="text-xs text-[var(--text-muted)]">Saved on this device. Sound uses media volume and the current speaker or headphones.</p>
             <button type="button" onClick={testRestAlert} disabled={restAlertMode === "silent"} className="ml-3 min-h-11 shrink-0 text-xs font-semibold text-[var(--accent)] disabled:opacity-40">Test alert</button>
+          </SettingsRow>
+          <SettingsRow>
+            <div className="pr-4">
+              <SettingsLabel>Workout notification</SettingsLabel>
+              <p className="mt-1 text-xs text-[var(--text-muted)]">
+                {requesting ? "Checking notification access…" : "Shows your next set, weight, reps and rest timer on the lock screen. Background alerts need internet and use your phone’s notification settings."}
+              </p>
+            </div>
+            <ToggleSwitch label="Workout notification" checked={lockScreen} onChange={changeLockScreen} />
           </SettingsRow>
         </div>
 

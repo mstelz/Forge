@@ -1,3 +1,5 @@
+import { lockScreenEnabled } from "../../../lib/rest-notifications";
+import { deadline } from "../../../lib/rest-lock";
 import { notifyRestTimer, prepareRestAlertAudio } from "../../../lib/rest-alert";
 import { useCallback, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { updateRestTimer } from "../../../db/mutations";
@@ -50,9 +52,17 @@ export function useRestTimer(session: Session | null | undefined): RestTimerStat
       setDisplaySecs(remaining);
       if (remaining <= 0 && session) {
         clearInterval(id);
+        const end = deadline(t);
+        if (
+          end && Date.now() - end <= 30000 && document.hidden && lockScreenEnabled() &&
+          "Notification" in window && Notification.permission === "granted" && navigator.serviceWorker?.controller
+        ) {
+          navigator.serviceWorker.controller.postMessage({ type: "rest-expire", id: session.id, end });
+          return;
+        }
         const expired: RestTimerData = { ...t, status: "idle", remainingSec: 0 };
         updateRestTimer(session, JSON.stringify(expired)).then((changed) => {
-          if (changed) return notifyRestTimer(audioCtxRef);
+          if (changed && (!end || Date.now() - end <= 30000)) return notifyRestTimer(audioCtxRef);
         }).catch((err) => syncLog({ level: "error", category: "app", message: "rest timer expiry update failed", detail: String(err) }));
       }
     }, 1000);
