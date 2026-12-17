@@ -139,3 +139,25 @@ it("imports phone summaries and weights idempotently, protects local changes and
   `], { encoding: "utf8", env: { ...process.env, FORGE_DB_PATH: ":memory:", FORGE_TOKEN: "admin" } });
   expect(output).toContain("verified imports");
 });
+
+it("skips phone duplicates from a previous cloud import without merging distinct phone records", () => {
+  const output = execFileSync("bun", ["-e", `
+    import assert from "node:assert/strict";
+    import { createHash } from "node:crypto";
+    import { sqlite } from "./src/db/client";
+    import { healthImporter } from "./src/server/health-import";
+    import "./src/server/index";
+    assert.equal(sqlite.query("SELECT name FROM sqlite_master WHERE name LIKE 'google_health_%'").get(), null);
+    sqlite.exec("CREATE TABLE health_import_events (id TEXT PRIMARY KEY, provider TEXT, event_key TEXT)");
+    const record = {source:"example.health", externalId:"a", modifiedAt:500000,
+      startedAt:1000, endedAt:301000, kind:"run", distanceM:1000, avgHeartRate:125};
+    const key = createHash("sha256").update(JSON.stringify([record.source,record.kind,1000,301000])).digest("hex");
+    sqlite.run("INSERT INTO health_import_events VALUES ('old','google',?)",[key]);
+    const save = healthImporter();
+    assert.equal(save([record]),0);
+    assert.equal(save([{...record, startedAt:2000}]),1);
+    assert.equal(save([{...record, startedAt:2000, externalId:"b"}]),1);
+    console.log("ok");
+  `], { encoding: "utf8", env: { ...process.env, FORGE_DB_PATH: ":memory:" } });
+  expect(output).toContain("ok");
+});

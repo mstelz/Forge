@@ -4,7 +4,6 @@ import { db, sqlite } from "../db/client";
 import { profiles, sessions, sessionSetLogs, settings, weightLogs } from "../db/schema";
 import type { HealthConnectRecord, HealthConnectSummary } from "../shared/health-connect";
 
-type Provider = "android" | "google";
 type Link = { id: string; modifiedAt: number; fingerprint: string };
 const titles = { run: "Run", walk: "Walk", cycle: "Cycling", strength: "Strength training" };
 
@@ -17,7 +16,7 @@ function weightDate(at: number) {
   }
 }
 
-function saveWeight(r: Extract<HealthConnectRecord, { kind: "weight" }>, id: string, now: number, updating: boolean, provider: Provider) {
+function saveWeight(r: Extract<HealthConnectRecord, { kind: "weight" }>, id: string, now: number, updating: boolean) {
   const values = { weightKg: r.weightKg, date: r.date ?? weightDate(r.startedAt), createdAt: now };
   if (updating) {
     return db.update(weightLogs).set(values).where(eq(weightLogs.id, id)).returning().get();
@@ -28,14 +27,13 @@ function saveWeight(r: Extract<HealthConnectRecord, { kind: "weight" }>, id: str
       id: randomUUID(), name: "My Profile", createdAt: now, updatedAt: now,
     }).returning({ id: profiles.id }).get();
   return db.insert(weightLogs).values({
-    ...values, id, profileId: profile.id, note: provider === "google" ? "Google Health" : "Health Connect • " + r.source,
+    ...values, id, profileId: profile.id, note: "Health Connect • " + r.source,
   }).returning().get();
 }
 
-function saveSession(r: Exclude<HealthConnectRecord, { kind: "weight" }>, id: string, now: number, updating: boolean, provider: Provider) {
+function saveSession(r: Exclude<HealthConnectRecord, { kind: "weight" }>, id: string, now: number, updating: boolean) {
   const { startedAt, endedAt, kind, source, distanceM, avgHeartRate } = r;
   const healthConnect: HealthConnectSummary = {
-    provider: provider === "google" ? "google" : undefined,
     kind, source, distanceM, avgHeartRate, durationSec: Math.max(1, Math.round((endedAt - startedAt) / 1000)),
   };
   const values = {
@@ -52,7 +50,7 @@ function fingerprint(row: object) {
   return createHash("sha256").update(JSON.stringify(row)).digest("hex");
 }
 
-export function healthImporter(provider: Provider = "android") {
+export function healthImporter() {
   // Keep links after a local deletion so a later phone scan cannot resurrect it.
   sqlite.exec(`
     CREATE TABLE IF NOT EXISTS health_imports (
@@ -60,21 +58,13 @@ export function healthImporter(provider: Provider = "android") {
       modified_at INTEGER NOT NULL, fingerprint TEXT NOT NULL,
       PRIMARY KEY (source, external_id)
     );
-    CREATE TABLE IF NOT EXISTS health_import_events (
-      id TEXT PRIMARY KEY REFERENCES health_imports(id) ON DELETE CASCADE,
-      provider TEXT NOT NULL, event_key TEXT NOT NULL
-    );
-    CREATE INDEX IF NOT EXISTS health_import_event_key ON health_import_events(event_key);
   `);
-  // Google assigns its own ID to an Android record. Match across transports
-  // only, so independently identified records from the same feed stay separate.
-  const duplicate = sqlite.query(`
-    SELECT 1 FROM health_import_events WHERE event_key = ? AND provider != ? LIMIT 1
-  `);
-  const indexEvent = sqlite.query(`
-    INSERT INTO health_import_events (id, provider, event_key) VALUES (?, ?, ?)
-    ON CONFLICT(id) DO UPDATE SET event_key = excluded.event_key WHERE event_key != excluded.event_key
-  `);
+  // Earlier releases indexed cloud imports. Skip matching phone records on
+  // upgraded installations without creating a second index for new installs.
+  const legacyEvents = sqlite.query("SELECT 1 FROM sqlite_master WHERE type='table' AND name='health_import_events'").get();
+  const duplicate = legacyEvents ? sqlite.query(
+    "SELECT 1 FROM health_import_events WHERE event_key = ? AND provider != 'android' LIMIT 1"
+  ) : null;
   const find = sqlite.query<Link, [string, string]>(`
     SELECT id, modified_at AS modifiedAt, fingerprint FROM health_imports WHERE source = ? AND external_id = ?
   `);
@@ -88,21 +78,15 @@ export function healthImporter(provider: Provider = "android") {
     let accepted = 0;
     for (let r of records) {
       const prior = find.get(r.source, r.externalId);
-      const event = fingerprint([r.source, r.kind, r.startedAt, r.endedAt]);
-      if (!prior && duplicate.get(event, provider)) continue;
+      if (!prior && duplicate?.get(fingerprint([r.source, r.kind, r.startedAt, r.endedAt]))) continue;
       const id = prior?.id ?? randomUUID();
       if (prior) {
         if (prior.modifiedAt > r.modifiedAt) continue;
-        indexEvent.run(id, provider, event);
         if (prior.modifiedAt === r.modifiedAt && r.kind === "weight") continue;
         const local = r.kind === "weight"
           ? db.select().from(weightLogs).where(eq(weightLogs.id, id)).get()
           : db.select().from(sessions).where(eq(sessions.id, id)).get();
         if (!local || fingerprint(local) !== prior.fingerprint) continue;
-        // Google weight samples have no update timestamp. Avoid rewriting
-        // identical measurements each time we poll the overlapping window.
-        if (provider === "google" && r.kind === "weight" && "weightKg" in local &&
-          r.weightKg === local.weightKg && (!r.date || local.date === r.date)) continue;
         if (r.kind !== "weight" && "liveStructure" in local) {
           // A newly granted permission can reveal older samples without changing the
           // session timestamp. At equal versions, fill gaps only. Missing samples
@@ -121,9 +105,8 @@ export function healthImporter(provider: Provider = "android") {
         }
       }
       const now = Date.now();
-      const saved = r.kind === "weight" ? saveWeight(r, id, now, !!prior, provider) : saveSession(r, id, now, !!prior, provider);
+      const saved = r.kind === "weight" ? saveWeight(r, id, now, !!prior) : saveSession(r, id, now, !!prior);
       remember.run(r.source, r.externalId, id, r.modifiedAt, fingerprint(saved));
-      if (!prior) indexEvent.run(id, provider, event);
       accepted++;
     }
     return accepted;

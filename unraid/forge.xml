@@ -29,9 +29,4 @@
   <Config Name="Database Path" Target="FORGE_DB_PATH" Default="/data/forge.db" Mode="" Description="Path inside the container where the SQLite database file is stored. Only change this if you know what you're doing." Type="Variable" Display="advanced" Required="false" Mask="false">/data/forge.db</Config>
 
   <Config Name="Port (internal)" Target="PORT" Default="8080" Mode="" Description="Internal port the server listens on. Must match the exposed Web UI Port unless you are doing custom port mapping." Type="Variable" Display="advanced" Required="false" Mask="false">8080</Config>
-
-  <Config Name="Google Health Client ID" Target="GOOGLE_HEALTH_CLIENT_ID" Default="" Mode="" Description="Web application client ID from Google Auth Platform." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Google Health Client Secret" Target="GOOGLE_HEALTH_CLIENT_SECRET" Default="" Mode="" Description="OAuth client secret. Keep private." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
-  <Config Name="Google Health Redirect URI" Target="GOOGLE_HEALTH_REDIRECT_URI" Default="" Mode="" Description="Exact URL registered with Google ending in /api/v1/google-health/callback." Type="Variable" Display="advanced" Required="false" Mask="false"></Config>
-  <Config Name="Google Health Encryption Key" Target="GOOGLE_HEALTH_ENCRYPTION_KEY" Default="" Mode="" Description="Generate once with openssl rand -hex 32 and keep separate from the database backup." Type="Variable" Display="advanced" Required="false" Mask="true"></Config>
 </Container>

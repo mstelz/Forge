@@ -15,9 +15,6 @@ self.addEventListener("message", (event) => {
 
 // Workbox stores index.html under a revisioned key, including on offline restarts.
 self.addEventListener("fetch", (event) => {
-  // Let the browser follow the OAuth redirect, including its Set-Cookie header.
-  // Never serve the cached SPA at a URL containing an authorization code.
-  if (new URL(event.request.url).pathname === "/api/v1/google-health/callback") return;
   if (event.request.mode === "navigate") {
     event.respondWith(
       fetch(event.request)

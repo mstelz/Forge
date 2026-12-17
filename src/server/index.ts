@@ -1,5 +1,3 @@
-import { syncGoogleHealth } from "./google-health-import";
-import { googleHealthRoutes } from "./google-health";
 import { healthConnectRoutes } from "./health-connect";
 import { wearRoutes } from "./wear";
 import { restPush } from "./rest-push";
@@ -17,8 +15,6 @@ migrateForge();
 
 const app = new Hono();
 
-// Keep OAuth authorization codes and state out of request logs.
-app.route("/api/v1/google-health", googleHealthRoutes(syncGoogleHealth));
 app.use("*", logger());
 app.route("/api/v1/wear", wearRoutes());
 app.route("/api/v1/health-connect", healthConnectRoutes());

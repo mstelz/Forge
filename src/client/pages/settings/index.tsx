@@ -1,5 +1,4 @@
 import { android, sendToAndroid } from "../../lib/android";
-import { GoogleHealth } from "./google-health";
 import { DevicePairing } from "./wear-pairing";
 import { lockScreenEnabled, setLockScreen, refreshRestNotifications } from "../../lib/rest-notifications";
 import { useContext, useRef, useState } from "react";
@@ -393,8 +392,6 @@ export function SettingsPage() {
 
         <SectionHeader label="WEAR OS" />
         <DevicePairing device="wear" />
-        <SectionHeader label="GOOGLE HEALTH" />
-        <GoogleHealth />
         <SectionHeader label="ANDROID PHONE" />
         {android ? (
           <div className="mx-4 overflow-hidden rounded-[var(--radius-card)] bg-[var(--surface)]">
