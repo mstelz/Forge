@@ -1,5 +1,3 @@
-import { migrate } from "drizzle-orm/bun-sqlite/migrator";
-import { db } from "./client";
+import { migrateForge } from "./migrations";
 
-migrate(db, { migrationsFolder: "./src/db/migrations" });
-console.log("migrations applied");
+migrateForge();
