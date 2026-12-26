@@ -43,7 +43,7 @@ async function schedule(end: number | null) {
   if (!result.ok) throw new Error("Rest push unavailable");
 }
 
-async function refresh(mode: RestAlertMode | null, foreground = false) {
+async function refresh(mode: RestAlertMode | null, foreground = false, mustShow = false) {
   if (mode) await forgeDB.meta.put({ key: pref, value: mode, updatedAt: Date.now() });
   else await forgeDB.meta.delete(pref);
   const session = await getActiveSession();
@@ -59,7 +59,13 @@ async function refresh(mode: RestAlertMode | null, foreground = false) {
   if (!end || end <= Date.now()) {
     const previous = current[0]?.data;
     // Keep the audible completion visible until the user returns to Forge.
-    if (!foreground && previous?.done && previous.id === session.id && timer.status === "idle") return;
+    if (!foreground && previous?.done && previous.id === session.id && timer.status === "idle") {
+      if (mustShow) await reg.showNotification(current[0]!.title, {
+        tag, icon: "/icon-192.png", silent: true, requireInteraction: true,
+        body: current[0]!.body, data: previous,
+      });
+      return;
+    }
     const paused = timer.status === "paused";
     const minutes = Math.max(0, Math.floor((Date.now() - session.startedAt) / 60000));
     const elapsed = minutes ? minutes + " min elapsed" : "Just started";
@@ -88,27 +94,32 @@ async function refresh(mode: RestAlertMode | null, foreground = false) {
   ]);
 }
 
-async function act(id: string | undefined, end: number, action: string) {
+/** Resolves to true once it has shown the updated notification. */
+async function act(id: string | undefined, end: number, action: string): Promise<boolean> {
   const mode = (await forgeDB.meta.get(pref))?.value as RestAlertMode | undefined;
   const session = await getActiveSession();
-  if (!mode || !session || (id && session.id !== id)) return;
+  if (!mode || !session || (id && session.id !== id)) return false;
   const updated = changeTimer(parseRestTimer(session.restTimer), end, action, Date.now());
-  if (!updated || !await updateRestTimer(session, JSON.stringify(updated))) return;
+  if (!updated || !await updateRestTimer(session, JSON.stringify(updated))) return false;
   const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
   for (const client of windows) client.postMessage({ type: "forge-flush" });
-  if (action !== "expire") return refresh(mode);
+  if (action !== "expire") {
+    await refresh(mode);
+    return true;
+  }
   const options = {
     tag, icon: "/icon-192.png", requireInteraction: true, data: { id: session.id, done: true }, body: await nextSet(session, true).catch(() => "Return to workout"),
     silent: mode === "silent", renotify: true,
     ...(mode === "both" || mode === "vibration" ? { vibrate: [200, 100, 200] } : {}),
   };
   await reg.showNotification("Rest complete", options);
+  return true;
 }
 
 // Serialize updates so a slow schedule cannot overtake a later pause or skip.
 let queue = Promise.resolve();
-function enqueue(event: ExtendableEvent, task: () => Promise<void>) {
-  queue = queue.then(task).catch(() => console.warn("Rest notification unavailable"));
+function enqueue(event: ExtendableEvent, task: () => Promise<unknown>) {
+  queue = queue.then(async () => { await task(); }).catch(() => console.warn("Rest notification unavailable"));
   event.waitUntil(queue);
 }
 self.addEventListener("message", event => {
@@ -119,8 +130,14 @@ self.addEventListener("push", event => {
   const end = event.data?.json()?.deadline;
   if (typeof end === "number") enqueue(event, async () => {
     const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
-    if (windows.some(w => w.visibilityState === "visible" && new URL(w.url).pathname === "/workout/active")) return;
-    await act(undefined, end, "expire");
+    const visible = windows.some(w => w.visibilityState === "visible" && new URL(w.url).pathname === "/workout/active");
+    // The open workout page sounds its own alert.
+    if (!visible && await act(undefined, end, "expire")) return;
+    // iOS revokes push access after a few pushes that show nothing, so always show something.
+    const mode = (await forgeDB.meta.get(pref))?.value as RestAlertMode | undefined;
+    if (mode && await getActiveSession()) return refresh(mode, visible, true);
+    await reg.showNotification("Workout ended", { tag, icon: "/icon-192.png", silent: true });
+    for (const n of await reg.getNotifications({ tag })) n.close();
   });
 });
 self.addEventListener("notificationclick", event => {

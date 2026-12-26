@@ -31,7 +31,8 @@ export function restPush() {
   }
   const keys = readKeys.get()!;
   const vapidDetails = {
-    subject: process.env.FORGE_VAPID_SUBJECT || "mailto:admin@forge.invalid",
+    // Apple rejects reserved domains such as .invalid with 403 BadJwtToken.
+    subject: process.env.FORGE_VAPID_SUBJECT || "https://example.com",
     publicKey: keys.public, privateKey: keys.private,
   };
   const due = sqlite.query<{ subscription: string; deadline: number; due: number }, [number]>(

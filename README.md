@@ -58,6 +58,7 @@ Import `unraid/forge.xml` as a Community Applications template.
 | Variable | Description |
 |---|---|
 | `FORGE_TOKEN` | Bearer token for API authentication |
+| `FORGE_VAPID_SUBJECT` | Optional contact sent to push services with rest alerts, as an `https:` URL or `mailto:` address. Apple rejects reserved domains such as `.invalid` |
 
 ## Testing
 

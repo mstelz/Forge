@@ -61,14 +61,51 @@ test("rest notification follows the stored timer without requiring a push servic
     const sw = self as unknown as ServiceWorkerGlobalScope;
     return (await sw.registration.getNotifications({ tag: "forge-rest" })).map(n => n.title);
   })).toEqual(["Rest complete"]);
+
+  // iOS revokes push access after a few pushes that show nothing, so even a
+  // duplicate push must display a notification.
+  const pushAgain = () => worker.evaluate(async deadline => {
+    const sw = self as unknown as ServiceWorkerGlobalScope;
+    const original = ServiceWorkerRegistration.prototype.showNotification;
+    const shown: string[] = [];
+    ServiceWorkerRegistration.prototype.showNotification = function (title, options) {
+      shown.push(title);
+      return original.call(this, title, options);
+    };
+    sw.dispatchEvent(new PushEvent("push", { data: JSON.stringify({ deadline }) }));
+    for (let i = 0; i < 50 && !shown.length; i++) await new Promise(r => setTimeout(r, 50));
+    ServiceWorkerRegistration.prototype.showNotification = original;
+    return shown;
+  }, expiry);
+  expect(await pushAgain()).toEqual(["Rest complete"]);
   const resumed = await context.newPage();
   await resumed.route("**/api/v1/**", route => route.abort());
   await resumed.goto("/workout/active");
   const titles = () => resumed.evaluate(async () =>
     (await (await navigator.serviceWorker.ready).getNotifications({ tag: "forge-rest" })).map(n => n.title));
   await expect.poll(titles).toEqual(["Workout in progress"]);
+  expect(await pushAgain()).toEqual(["Workout in progress"]);
   await resumed.getByRole("button", { name: "More options" }).click();
   await resumed.getByRole("menuitem", { name: "Finish Workout" }).click();
   await resumed.getByRole("button", { name: "Finish", exact: true }).click();
   await expect.poll(titles).toEqual([]);
+});
+
+test("a lost push subscription is renewed when Forge opens", async ({ page, context }) => {
+  await context.grantPermissions(["notifications"]);
+  // Headless Chromium has no push service, so stand in for the browser's push manager.
+  await page.addInitScript(() => {
+    const state = { calls: 0 };
+    Object.assign(window, { pushState: state });
+    PushManager.prototype.getSubscription = async () => null;
+    PushManager.prototype.subscribe = async () => { state.calls++; return {} as PushSubscription; };
+  });
+  const calls = () => page.evaluate(() => (window as unknown as { pushState: { calls: number } }).pushState.calls);
+  await page.goto("/settings");
+  await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+  expect(await calls()).toBe(0);
+  await page.getByRole("switch", { name: "Workout notification" }).click();
+  await expect.poll(calls).toBe(1);
+  await page.reload();
+  await expect.poll(calls).toBe(1);
 });
