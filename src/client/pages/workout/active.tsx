@@ -56,6 +56,7 @@ import {
 import { SetRow, type SetRowState } from "./logger/set-row";
 import { useExerciseRecords } from "./logger/use-records";
 import { WorkoutFocus } from "./logger/workout-focus";
+import { useFollowActiveSet } from "./logger/use-follow-active-set";
 import type { ExerciseRecord } from "../../lib/session/records";
 import type { Session, SessionSetLog, ExerciseType } from "../../../shared";
 
@@ -543,6 +544,7 @@ function ExerciseCard({
         return (
           <div
             key={item.performedExerciseId}
+            data-exercise
             className={isSuperset && itemIdx > 0 ? "mt-5 border-t border-[var(--border)] pt-4" : ""}
           >
             <div className="flex items-center gap-1.5">
@@ -603,7 +605,7 @@ function ExerciseCard({
                 else if (isCursor) rowState = "cursor";
 
                 return (
-                  <div key={slot.id} className="group flex items-center gap-1">
+                  <div key={slot.id} data-active-set={isCursor || undefined} className="group flex items-center gap-1">
                     <div className="flex-1">
                       <SetRow
                         setNumber={slotIdx + 1}
@@ -653,7 +655,7 @@ function ExerciseCard({
                 const rowState: SetRowState = hasValues ? "logged" : isCursor ? "cursor" : "future";
 
                 return (
-                  <div key={extraLog.id} className="group flex items-center gap-1">
+                  <div key={extraLog.id} data-active-set={isCursor || undefined} className="group flex items-center gap-1">
                     <div className="flex-1">
                       <SetRow
                         setNumber={item.setTargets.length + extraIdx + 1}
@@ -1079,7 +1081,7 @@ function BottomPanel({
 
   if (!cursor) {
     return (
-      <div className="sticky bottom-0 border-t border-[var(--border)] bg-[var(--bg)] px-4 pb-6 pt-4 space-y-3">
+      <div data-set-panel className="sticky bottom-0 border-t border-[var(--border)] bg-[var(--bg)] px-4 pb-6 pt-4 space-y-3">
         <button
           type="button"
           onClick={onFinishWorkout}
@@ -1099,7 +1101,7 @@ function BottomPanel({
   }
 
   return (
-    <div className="sticky bottom-0 flex max-h-[75dvh] flex-col border-t border-[var(--border)] bg-[var(--bg)]">
+    <div data-set-panel className="sticky bottom-0 flex max-h-[75dvh] flex-col border-t border-[var(--border)] bg-[var(--bg)]">
       <RestTimerStrip
         timer={timer}
         displaySecs={timerDisplaySecs}
@@ -1797,6 +1799,13 @@ export function ActiveWorkoutPage() {
   const [selectedPos, setSelectedPos] = useState<CursorPos | null>(null);
 
   const activeCursor = selectedPos ?? cursor;
+  const activeItem = activeCursor ? liveStructure.blocks[activeCursor.blockIdx]?.items[activeCursor.itemIdx] : undefined;
+  const activeSetKey = activeCursor
+    ? `${activeItem?.performedExerciseId}:${activeItem?.setTargets[activeCursor.slotIdx]?.id ?? activeCursor.slotIdx}:${!!activeCursor.isExtra}`
+    : null;
+  const rootRef = useRef<HTMLDivElement>(null);
+  const loading = sessionLoading || logsLoading || !session;
+  const markRowTapped = useFollowActiveSet(rootRef, loading ? null : activeSetKey, activeItem?.performedExerciseId ?? null);
 
   // ── Rest timer ─────────────────────────────────────────────────────────────
   const { timer, displaySecs: timerDisplaySecs, toggle: handleTimerToggle, audioCtxRef } =
@@ -2055,7 +2064,7 @@ export function ActiveWorkoutPage() {
   );
 
   // ── Loading / no session ───────────────────────────────────────────────────
-  if (sessionLoading || logsLoading || !session) {
+  if (loading) {
     return <PageSkeleton />;
   }
 
@@ -2066,6 +2075,7 @@ export function ActiveWorkoutPage() {
 
   return (
     <div
+      ref={rootRef}
       className="flex flex-1 flex-col"
       onPointerDownCapture={() => prepareRestAlertAudio(audioCtxRef)}
       onKeyDownCapture={() => prepareRestAlertAudio(audioCtxRef)}
@@ -2131,9 +2141,12 @@ export function ActiveWorkoutPage() {
                 logs={logs}
                 cursor={activeCursor}
                 exerciseNames={exerciseNamesRef.current}
-                onSlotTap={(bi, ii, si, isExtra) =>
-                  setSelectedPos({ blockIdx: bi, itemIdx: ii, slotIdx: si, isExtra })
-                }
+                onSlotTap={(bi, ii, si, isExtra) => {
+                  const isActive = activeCursor?.blockIdx === bi && activeCursor.itemIdx === ii &&
+                    activeCursor.slotIdx === si && !!activeCursor.isExtra === !!isExtra;
+                  if (!isActive) markRowTapped();
+                  setSelectedPos({ blockIdx: bi, itemIdx: ii, slotIdx: si, isExtra });
+                }}
                 onAddSet={handleAddSet}
                 onDeleteSlot={handleDeleteSlot}
                 onDeleteExtraLog={handleDeleteExtraLog}
@@ -2174,7 +2187,7 @@ export function ActiveWorkoutPage() {
       )}
 
       <BottomPanel
-        key={`${session.id}:${dockWeightUnit}:${dockDistanceUnit}:${activeCursor ? `${liveStructure.blocks[activeCursor.blockIdx]?.items[activeCursor.itemIdx]?.performedExerciseId}:${liveStructure.blocks[activeCursor.blockIdx]?.items[activeCursor.itemIdx]?.setTargets[activeCursor.slotIdx]?.id ?? activeCursor.slotIdx}:${!!activeCursor.isExtra}` : "done"}`}
+        key={`${session.id}:${dockWeightUnit}:${dockDistanceUnit}:${activeSetKey ?? "done"}`}
         cursor={activeCursor}
         liveStructure={liveStructure}
         logs={logs}
