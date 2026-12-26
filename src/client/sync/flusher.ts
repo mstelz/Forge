@@ -129,7 +129,7 @@ const isSuccess = (entry: PendingWrite, status: number): boolean => {
     entry.op === "update" &&
     entry.payload.status === "finished"
   ) {
-    return status === 200 || status === 409 || status === 404;
+    return status === 200;
   }
   if (entry.op === "create") return status === 201 || status === 409;
   if (entry.op === "update") return status === 200 || status === 404;
@@ -169,6 +169,33 @@ async function checkVersionMismatch(res: Response): Promise<void> {
   }
 }
 
+function workoutId(entry: PendingWrite) {
+  if (entry.entity === "session_log") return entry.payload.sessionId;
+  if (entry.entity === "session" || entry.entity === "session_times") return entry.payload.id;
+}
+
+// A later set or finish must not overtake an earlier write in backoff.
+// Other workouts (including the finish that clears an active session) can proceed.
+function readyWrites(queue: PendingWrite[], now: number) {
+  const blocked = new Set<string>();
+  return queue.filter(entry => {
+    const id = workoutId(entry);
+    if (id && blocked.has(id)) return false;
+    if (isReady(entry, now)) return true;
+    if (id && entry.status !== "poisoned") blocked.add(id);
+    return false;
+  });
+}
+
+async function retryWorkout(entry: PendingWrite, reason: string) {
+  syncLog({ level: "warn", category: "flush", message: `retry ${entry.entity} ${entry.op}`, detail: reason });
+  await forgeDB.pendingWrites.update(entry.id, {
+    retries: entry.retries + 1,
+    lastError: reason,
+    lastAttemptAt: Date.now(),
+  });
+}
+
 const handle = async (entry: PendingWrite): Promise<"done" | "retry"> => {
   let res: Response;
   try {
@@ -186,7 +213,21 @@ const handle = async (entry: PendingWrite): Promise<"done" | "retry"> => {
 
   void checkVersionMismatch(res);
 
-  if (isSuccess(entry, res.status)) {
+  let replay = false;
+  if (workoutId(entry) && entry.op !== "delete" && (res.status === 409 || res.status === 404)) {
+    const body = await res.json().catch(() => null);
+    replay = res.status === 409 && (
+      (entry.op === "create" && body?.error === "id_conflict" && body.id === entry.payload.id) ||
+      (entry.entity === "session" && entry.op === "update" &&
+        entry.payload.status === "finished" && body?.error === "finished")
+    );
+    if (!replay) {
+      await retryWorkout(entry, body?.error ?? `http_${res.status}`);
+      return "retry";
+    }
+  }
+
+  if (replay || isSuccess(entry, res.status)) {
     if (entry.op === "create" && res.status === 409) {
       syncLog({ level: "warn", category: "flush", message: `id_conflict ${entry.entity}`, detail: entry.id });
     } else {
@@ -283,7 +324,7 @@ async function drainPerGroup(
   for (const entry of entries) {
     if (!isReady(entry, now)) continue;
     if (skipBatchEntities && BATCH_ENTITIES.has(entry.entity)) continue;
-    const group = drainGroupFor(entry.entity);
+    const group = workoutId(entry) ?? drainGroupFor(entry.entity);
     if (blockedGroups.has(group)) continue;
     const result = await handle(entry);
     if (result === "retry") blockedGroups.add(group);
@@ -318,7 +359,11 @@ async function tryBatchFlush(entries: PendingWrite[]): Promise<boolean> {
     for (const r of results) {
       const entry = batchable.find((e) => e.id === r.id);
       if (!entry) continue;
-      if (r.status === "ok" || r.status === "conflict") {
+      // Older servers use the same conflict code for a duplicate and a
+      // rejected workout. Only an explicit acknowledgement can clear it.
+      if (r.status === "conflict" && drainGroupFor(entry.entity) === "session" && entry.op !== "delete") {
+        await retryWorkout(entry, r.detail ?? `sync_conflict_${r.code}`);
+      } else if (r.status === "ok" || r.status === "conflict") {
         syncLog({ level: "info", category: "flush", message: `batch ok ${entry.entity} ${entry.op}` });
         await forgeDB.pendingWrites.delete(entry.id);
       } else if (r.detail === "not_in_batch") {
@@ -349,7 +394,7 @@ export async function flushNow(): Promise<void> {
 
     const queue = await forgeDB.pendingWrites.orderBy("createdAt").toArray();
     const now = Date.now();
-    const ready = queue.filter((e) => isReady(e, now));
+    const ready = readyWrites(queue, now);
 
     // Try batch flush first; fall back to per-item for anything it doesn't cover
     const batchSucceeded = ready.length > 0 && await tryBatchFlush(ready);
@@ -357,12 +402,12 @@ export async function flushNow(): Promise<void> {
     if (batchSucceeded) {
       // Re-fetch queue in case batch cleared some but not all (routines, programs, session_times)
       const remaining = await forgeDB.pendingWrites.orderBy("createdAt").toArray();
-      await drainPerGroup(remaining, Date.now(), true);
+      await drainPerGroup(readyWrites(remaining, Date.now()), Date.now(), true);
     } else {
       // Drain per causal group: a retry blocks only its own group (preserving
       // FIFO there) so independent writes behind a poisoned one still flush.
       // The navigator.onLine guard above already short-circuits the offline case.
-      await drainPerGroup(queue, now, false);
+      await drainPerGroup(ready, now, false);
     }
   } finally {
     running = false;

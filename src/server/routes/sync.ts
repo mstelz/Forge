@@ -255,12 +255,16 @@ function applySessionLog(entry: { id: string; op: string; payload: Payload }): I
   const sessionId = String(entry.payload.sessionId ?? "");
   const now = Date.now();
   if (entry.op === "create") {
-    const existing = db.select({ id: sessionSetLogs.id }).from(sessionSetLogs).where(eq(sessionSetLogs.id, id)).get();
-    if (existing) return { id: entry.id, status: "conflict", code: 409 };
+    const existing = db.select({ sessionId: sessionSetLogs.sessionId }).from(sessionSetLogs).where(eq(sessionSetLogs.id, id)).get();
+    if (existing) {
+      return existing.sessionId === sessionId
+        ? { id: entry.id, status: "ok", code: 200 }
+        : { id: entry.id, status: "conflict", code: 409, detail: "different_session" };
+    }
     const session = db.select({ status: sessions.status }).from(sessions).where(eq(sessions.id, sessionId)).get();
-    if (!session) return { id: entry.id, status: "conflict", code: 404 };
+    if (!session) return { id: entry.id, status: "conflict", code: 404, detail: "not_found" };
     if (plannedSlotTaken(sessionId, entry.payload.performedExerciseId, entry.payload.plannedSetId)) {
-      return { id: entry.id, status: "conflict", code: 409 };
+      return { id: entry.id, status: "conflict", code: 409, detail: "slot_taken" };
     }
     db.insert(sessionSetLogs).values({
       id,
@@ -290,7 +294,7 @@ function applySessionLog(entry: { id: string; op: string; payload: Payload }): I
   }
   if (entry.op === "update") {
     const existing = db.select().from(sessionSetLogs).where(and(eq(sessionSetLogs.id, id), eq(sessionSetLogs.sessionId, sessionId))).get();
-    if (!existing) return { id: entry.id, status: "conflict", code: 404 };
+    if (!existing) return { id: entry.id, status: "conflict", code: 404, detail: "not_found" };
     db.update(sessionSetLogs).set({
       setType: entry.payload.setType ?? existing.setType,
       segments: entry.payload.segments === undefined ? existing.segments : entry.payload.segments,
@@ -321,9 +325,9 @@ function applySession(entry: { id: string; op: string; payload: Payload }): Item
   const now = Date.now();
   if (entry.op === "create") {
     const existing = db.select({ id: sessions.id }).from(sessions).where(eq(sessions.id, id)).get();
-    if (existing) return { id: entry.id, status: "conflict", code: 409 };
+    if (existing) return { id: entry.id, status: "ok", code: 200 };
     const inProgress = db.select({ id: sessions.id }).from(sessions).where(eq(sessions.status, "in_progress")).get();
-    if (inProgress) return { id: entry.id, status: "conflict", code: 409 };
+    if (inProgress) return { id: entry.id, status: "conflict", code: 409, detail: "in_progress_exists" };
     db.insert(sessions).values({
       id,
       status: "in_progress",
@@ -347,7 +351,7 @@ function applySession(entry: { id: string; op: string; payload: Payload }): Item
   }
   if (entry.op === "update") {
     const existing = db.select().from(sessions).where(eq(sessions.id, id)).get();
-    if (!existing) return { id: entry.id, status: "conflict", code: 404 };
+    if (!existing) return { id: entry.id, status: "conflict", code: 404, detail: "not_found" };
     const isFinish = entry.payload.status === "finished";
     db.update(sessions).set({
       status: entry.payload.status ?? existing.status,

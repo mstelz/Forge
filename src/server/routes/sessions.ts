@@ -371,18 +371,20 @@ sessionsRoute.post("/:id/logs", async (c) => {
     .get();
   if (!session) return notFound(c);
 
-  // Check parent session is not finished
-  if (session.status === "finished") {
-    return apiError(c, 409, { error: "finished" });
-  }
-
-  // Check id_conflict
+  // A lost response can cause a replay after the workout has finished.
   const existing = await db
-    .select({ id: sessionSetLogs.id })
+    .select({ sessionId: sessionSetLogs.sessionId })
     .from(sessionSetLogs)
     .where(eq(sessionSetLogs.id, input.id))
     .get();
-  if (existing) return idConflict(c, input.id);
+  if (existing) {
+    return existing.sessionId === sessionId
+      ? idConflict(c, input.id)
+      : apiError(c, 409, { error: "different_session" });
+  }
+  if (session.status === "finished") {
+    return apiError(c, 409, { error: "finished" });
+  }
 
   if (plannedSlotTaken(sessionId, input.performedExerciseId, input.plannedSetId)) {
     return apiError(c, 409, { error: "slot_taken" });
