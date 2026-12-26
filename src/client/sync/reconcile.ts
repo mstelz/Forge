@@ -14,16 +14,21 @@ const RECONCILE_INTERVAL_MS = 5 * 60_000;
 // Overlapping the window by 30s trades a little redundant work for not missing
 // rows at the boundary (merge is idempotent, so re-applying a row is harmless).
 const RECONCILE_OVERLAP_MS = 30_000;
+const CURSOR_KEY = "reconcileCursor";
+// Older builds advanced this cursor even when requests failed, so its value can
+// sit past changes the device never received. Never read it as a timestamp.
+const LEGACY_CURSOR_KEY = "lastReconcileAt";
 
 let running = false;
 let intervalId: ReturnType<typeof setInterval> | null = null;
 
-// Returns null on any failure — callers skip reconcile for that entity rather than aborting.
+// Returns null on any failure — callers skip reconcile for that entity rather than
+// aborting, and must not advance the cursor for the cycle.
 const fetchSafe = async <T>(url: string): Promise<T | null> => {
   try {
     const res = await fetch(url);
     if (!res.ok) return null;
-    return res.json() as Promise<T>;
+    return (await res.json()) as T;
   } catch {
     return null;
   }
@@ -97,7 +102,7 @@ export async function reconcileNow(): Promise<void> {
   syncLog({ level: "info", category: "reconcile", message: "cycle start" });
   try {
     const since = await getSince();
-    const sinceParam = since > 0 ? `?since=${since - RECONCILE_OVERLAP_MS}` : "";
+    const sinceParam = since > 0 ? `?since=${Math.max(1, since - RECONCILE_OVERLAP_MS)}` : "";
 
     const [exResp, eqResp, rtResp, sessResp, logsResp, progResp, runsResp, goalsResp, profileResp, wlResp, pending] = await Promise.all([
       fetchSafe<{ exercises: Exercise[] }>(`${API_BASE}/exercises${sinceParam}`),
@@ -125,9 +130,19 @@ export async function reconcileNow(): Promise<void> {
     if (profileResp) await reconcileProfiles(profileResp.profiles, pending);
     if (wlResp) await reconcileWeightLogs(wlResp.logs, pending);
 
+    // All entities share one cursor, so it only moves when every request succeeded.
+    // Otherwise the next cycle asks again from the same point.
+    const responses = [exResp, eqResp, rtResp, sessResp, logsResp, progResp, runsResp, goalsResp, profileResp, wlResp];
+    const failed = responses.filter((r) => r === null).length;
+    if (failed > 0) {
+      syncLog({ level: "warn", category: "reconcile", message: "cycle incomplete", detail: `${failed}/${responses.length} requests failed` });
+      return;
+    }
+
     const now = Date.now();
     await forgeDB.meta.put({ key: "lastSyncAt", value: String(now), updatedAt: now });
-    await forgeDB.meta.put({ key: "lastReconcileAt", value: String(now), updatedAt: now });
+    // Use the start time: a change made mid-cycle may postdate its endpoint's response.
+    await forgeDB.meta.put({ key: CURSOR_KEY, value: String(startedAt), updatedAt: now });
     syncLog({ level: "info", category: "reconcile", message: "cycle done", detail: `${now - startedAt}ms` });
   } catch (err) {
     syncLog({ level: "error", category: "reconcile", message: "cycle failed", detail: String(err) });
@@ -137,9 +152,11 @@ export async function reconcileNow(): Promise<void> {
 }
 
 async function getSince(): Promise<number> {
-  const row = await forgeDB.meta.get("lastReconcileAt");
-  if (!row) return 0;
-  return Number(row.value) || 0;
+  const row = await forgeDB.meta.get(CURSOR_KEY);
+  if (row) return Number(row.value) || 0;
+  // Upgrading device: re-read everything once to recover skipped changes. 1 rather
+  // than 0 because the server only includes deleted and archived rows when since > 0.
+  return (await forgeDB.meta.get(LEGACY_CURSOR_KEY)) ? 1 : 0;
 }
 
 export function installReconciliation(): void {
