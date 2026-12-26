@@ -219,7 +219,7 @@ function timezoneOptions(current: string): string[] {
 
 /**
  * Deliberately does not promise permanence. Reset drops the local Dexie database
- * and nothing else: the outbox and the `lastReconcileAt` cursor live inside that
+ * and nothing else: the outbox and the `reconcileCursor` cursor live inside that
  * database, so the deletion is never pushed, and the reconcile pass on the reload
  * that follows requests every collection with no cursor and writes the server's
  * rows straight back (src/client/sync/reconcile.ts). Verified end to end against a
