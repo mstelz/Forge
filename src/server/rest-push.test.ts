@@ -39,8 +39,13 @@ it("replaces and cancels alarms and sends one encrypted push to a supported prov
     assert.equal(sent[0].options.hostname, "fcm.googleapis.com");
     assert.equal(sent[0].options.headers["Content-Encoding"], "aes128gcm");
     assert.ok(sent[0].body.length > 80);
+    // Apple answers 403 BadJwtToken when the contact uses a reserved .invalid domain.
+    const jwt = sent[0].options.headers.Authorization.match(/t=([^,]+)/)[1];
+    const { sub } = JSON.parse(Buffer.from(jwt.split(".")[1], "base64url").toString());
+    assert.match(sub, /^(https:|mailto:)/);
+    assert.doesNotMatch(sub, /\\.invalid$/);
     assert.deepEqual(jobs(), []);
     console.log("sent");
-  `], { encoding: "utf8", env: { ...process.env, FORGE_DB_PATH: ":memory:" } });
+  `], { encoding: "utf8", env: { ...process.env, FORGE_DB_PATH: ":memory:", FORGE_VAPID_SUBJECT: "" } });
   expect(output).toContain("sent");
 });

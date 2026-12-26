@@ -1,4 +1,4 @@
-import { watchRestNotifications } from "./lib/rest-notifications";
+import { startRestNotifications } from "./lib/rest-notifications";
 import "./styles.css";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -18,7 +18,7 @@ import { deviceTimeZone } from "./lib/zoned-date";
 
 installGlobalErrorHandler();
 initTheme();
-watchRestNotifications();
+startRestNotifications();
 
 const queryClient = new QueryClient({
   defaultOptions: {
